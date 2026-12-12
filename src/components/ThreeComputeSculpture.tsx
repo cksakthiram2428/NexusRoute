@@ -496,14 +496,16 @@ export const ThreeComputeSculpture: React.FC<ThreeComputeSculptureProps> = ({
       {/* Isolated WebGL mount container — NO backdrop-filter overlaid over canvas */}
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-      {/* Compact Collapsible Control Dock (<= 15% viewport height, no backdrop-filter over WebGL) */}
+      {/* Compact Collapsible Control Dock (right-aligned, clear of header & hero controls, no backdrop-filter over WebGL) */}
       <div
         className={`absolute z-30 flex items-end pointer-events-none ${
-          fullBleed ? 'bottom-5 left-5 sm:left-8 lg:left-12' : 'bottom-3 left-3 right-3 justify-between'
+          fullBleed
+            ? 'bottom-4 left-5 right-5 sm:left-auto sm:right-8 lg:top-24 lg:bottom-auto lg:right-[max(3rem,calc((100%-1440px)/2+3rem))] justify-end'
+            : 'bottom-3 left-3 right-3 justify-between'
         }`}
       >
         {dockOpen ? (
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#121417]/90 text-[#F3EFEA] text-[11px] font-mono shadow-lg">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#FAF8F5]/95 dark:bg-[#1C2028]/95 text-[#121417] dark:text-[#F3EFEA] border border-[#121417]/18 dark:border-[#F3EFEA]/22 text-[11px] font-mono shadow-[0_14px_36px_rgba(18,20,23,0.18)] dark:shadow-[0_14px_38px_rgba(0,0,0,0.65)]">
             {(['isometric', 'waveguide', 'overhead'] as CameraPreset[]).map((mode) => (
               <button
                 key={mode}
@@ -514,21 +516,23 @@ export const ThreeComputeSculpture: React.FC<ThreeComputeSculptureProps> = ({
                 }}
                 className={`px-2.5 py-1 rounded-lg capitalize transition-colors cursor-pointer ${
                   preset === mode
-                    ? 'bg-[#E84D1C] text-white font-semibold'
-                    : 'text-[#D6D2CC] hover:text-white'
+                    ? 'bg-[#E84D1C] dark:bg-[#FF5C28] text-white font-semibold'
+                    : 'text-[#3B3E45] dark:text-[#D6D2CC] hover:text-[#121417] dark:hover:text-white hover:bg-[#121417]/6 dark:hover:bg-white/10'
                 }`}
               >
                 {mode}
               </button>
             ))}
 
-            <span className="h-3.5 w-px bg-white/15 mx-1" aria-hidden="true" />
+            <span className="h-3.5 w-px bg-[#121417]/15 dark:bg-white/20 mx-1" aria-hidden="true" />
 
             <button
               type="button"
               onClick={() => setExploded((v) => !v)}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                exploded ? 'bg-white text-[#121417] font-semibold' : 'text-[#D6D2CC] hover:text-white'
+                exploded
+                  ? 'bg-[#121417] dark:bg-[#F3EFEA] text-[#F3EFEA] dark:text-[#121417] font-semibold'
+                  : 'text-[#3B3E45] dark:text-[#D6D2CC] hover:text-[#121417] dark:hover:text-white hover:bg-[#121417]/6 dark:hover:bg-white/10'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -543,7 +547,7 @@ export const ThreeComputeSculpture: React.FC<ThreeComputeSculptureProps> = ({
                 setPreset('isometric');
               }}
               aria-label="Reset 3D camera"
-              className="p-1.5 text-[#D6D2CC] hover:text-white cursor-pointer"
+              className="p-1.5 rounded-lg text-[#3B3E45] dark:text-[#D6D2CC] hover:text-[#121417] dark:hover:text-white hover:bg-[#121417]/6 dark:hover:bg-white/10 cursor-pointer transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -552,7 +556,7 @@ export const ThreeComputeSculpture: React.FC<ThreeComputeSculptureProps> = ({
               type="button"
               onClick={() => setDockOpen(false)}
               aria-label="Hide 3D dock"
-              className="p-1.5 text-[#D6D2CC] hover:text-white cursor-pointer"
+              className="p-1.5 rounded-lg text-[#3B3E45] dark:text-[#D6D2CC] hover:text-[#121417] dark:hover:text-white hover:bg-[#121417]/6 dark:hover:bg-white/10 cursor-pointer transition-colors"
             >
               <ChevronDown className="w-3.5 h-3.5" />
             </button>
@@ -561,9 +565,9 @@ export const ThreeComputeSculpture: React.FC<ThreeComputeSculptureProps> = ({
           <button
             type="button"
             onClick={() => setDockOpen(true)}
-            className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#121417]/90 text-[#F3EFEA] text-[11px] font-mono shadow-md cursor-pointer"
+            className="pointer-events-auto flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FAF8F5]/95 dark:bg-[#1C2028]/95 text-[#121417] dark:text-[#F3EFEA] border border-[#121417]/18 dark:border-[#F3EFEA]/22 text-[11px] font-mono font-medium shadow-[0_12px_30px_rgba(18,20,23,0.16)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.6)] cursor-pointer hover:border-[#E84D1C] dark:hover:border-[#FF5C28] transition-colors"
           >
-            <Eye className="w-3.5 h-3.5 text-[#E84D1C]" />
+            <Eye className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28]" />
             <span>3D Controls</span>
             <ChevronUp className="w-3.5 h-3.5" />
           </button>

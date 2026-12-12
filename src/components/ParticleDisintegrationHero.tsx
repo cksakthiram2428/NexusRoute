@@ -4,6 +4,8 @@ import heroMonolithSrc from '../assets/images/hero_cs_monolith_1797048798365.jpg
 interface Particle {
   x: number;
   y: number;
+  nx: number;
+  ny: number;
   r: number;
   g: number;
   b: number;
@@ -12,6 +14,9 @@ interface Particle {
   vy: number;
   size: number;
   threshold: number;
+  phase: number;
+  waveAmp: number;
+  waveFreq: number;
 }
 
 interface ParticleDisintegrationHeroProps {
@@ -22,8 +27,8 @@ interface ParticleDisintegrationHeroProps {
 
 /**
  * Renders the architectural computer-science monolith photograph either full-bleed across
- * the entire hero section or framed as a studio plate, performing a 60fps canvas particle
- * disintegration pass as the visitor scrolls downward.
+ * the entire hero section or framed as a studio plate, performing a 60fps wavy fluid
+ * particle disintegration pass as the visitor scrolls downward.
  */
 export const ParticleDisintegrationHero: React.FC<ParticleDisintegrationHeroProps> = ({
   scrollProgress,
@@ -64,15 +69,15 @@ export const ParticleDisintegrationHero: React.FC<ParticleDisintegrationHeroProp
       canvas.height = Math.floor(height * dpr);
 
       const offscreen = document.createElement('canvas');
-      const cols = fullBleed ? 96 : 74;
-      const rows = Math.max(44, Math.round((height / Math.max(1, width)) * cols));
+      const cols = fullBleed ? 82 : 66;
+      const rows = Math.max(40, Math.round((height / Math.max(1, width)) * cols));
       offscreen.width = cols;
       offscreen.height = rows;
 
       const offCtx = offscreen.getContext('2d');
       if (!offCtx) return;
 
-      // Mirror CSS object-cover object-[72%_center] framing so shards spawn from exact pixels
+      // Mirror CSS object-cover object-[70%_center] framing so particles spawn from exact pixels
       const imgAspect = img.naturalWidth / img.naturalHeight;
       const boxAspect = cols / rows;
       let sx = 0;
@@ -105,23 +110,34 @@ export const ParticleDisintegrationHero: React.FC<ParticleDisintegrationHeroProp
 
           const nx = col / cols;
           const ny = row / rows;
-          const radialBias = (1 - nx) * 0.3 + ny * 0.25;
-          const jitter = ((Math.sin(col * 12.9898 + row * 78.233) * 43758.5453) % 1 + 1) % 1;
-          const threshold = Math.max(0.02, Math.min(0.88, radialBias * 0.46 + jitter * 0.54));
+          const jitter =
+            (((Math.sin(col * 12.9898 + row * 78.233) * 43758.5453) % 1) + 1) % 1;
+
+          // Undulating sinusoidal wave front across the plate
+          const waveOffset =
+            Math.sin(ny * Math.PI * 3.4 + nx * 2.1) * 0.11 +
+            Math.cos(nx * Math.PI * 2.6 - ny * 1.9) * 0.08;
+          const sweep = (1 - nx) * 0.34 + ny * 0.24 + waveOffset;
+          const threshold = Math.max(0.02, Math.min(0.86, sweep * 0.78 + jitter * 0.22));
 
           const isAccent = r > 180 && g < 130 && b < 90;
 
           nextParticles.push({
-            x: col * cellW,
-            y: row * cellH,
+            x: col * cellW + cellW * 0.5,
+            y: row * cellH + cellH * 0.5,
+            nx,
+            ny,
             r,
             g,
             b,
             a,
-            vx: (nx - 0.38) * (isAccent ? 210 : 140) + (jitter - 0.5) * 95,
-            vy: -145 - jitter * 190 - (isAccent ? 60 : 0),
-            size: Math.max(cellW, cellH) * (isAccent ? 1.05 : 0.9),
+            vx: (nx - 0.36) * (isAccent ? 195 : 135) + Math.sin(ny * 6.0) * 55,
+            vy: -130 - jitter * 155 - (isAccent ? 55 : 0),
+            size: Math.max(cellW, cellH) * (isAccent ? 0.62 : 0.52),
             threshold,
+            phase: nx * 6.2 + ny * 4.8 + jitter * 2.2,
+            waveAmp: 24 + jitter * 34 + (isAccent ? 16 : 0),
+            waveFreq: 3.2 + jitter * 2.6,
           });
         }
       }
@@ -153,22 +169,38 @@ export const ParticleDisintegrationHero: React.FC<ParticleDisintegrationHeroProp
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
 
-        if (p > 0.02 && !prefersReducedMotion && particlesRef.current.length > 0) {
+        if (p > 0.015 && !prefersReducedMotion && particlesRef.current.length > 0) {
           const list = particlesRef.current;
           for (let i = 0; i < list.length; i++) {
             const pt = list[i];
             if (p <= pt.threshold) continue;
-            const life = Math.min(1, (p - pt.threshold) / 0.42);
+            const life = Math.min(1, (p - pt.threshold) / 0.48);
             if (life >= 0.98) continue;
 
-            const easeOut = 1 - Math.pow(1 - life, 2.2);
-            const px = pt.x + pt.vx * easeOut;
-            const py = pt.y + pt.vy * easeOut;
-            const alpha = (1 - life) * pt.a * 0.95;
-            const sz = pt.size * (1 - life * 0.48);
+            const easeOut = 1 - Math.pow(1 - life, 2.1);
+            const wavePhase = pt.phase + life * pt.waveFreq + p * 7.5;
+            const sinWave = Math.sin(wavePhase);
+            const cosWave = Math.cos(wavePhase * 0.85 + pt.nx * 3.0);
+
+            const waveEnvelope = Math.sin(life * Math.PI);
+            const px = pt.x + pt.vx * easeOut + sinWave * pt.waveAmp * waveEnvelope;
+            const py =
+              pt.y +
+              pt.vy * easeOut +
+              cosWave * (pt.waveAmp * 0.52) * easeOut;
+
+            const alpha = (1 - life) * pt.a * 0.9;
+            const radius = Math.max(0.8, pt.size * (1 - life * 0.42));
+
+            // Tangent angle aligns the fluid droplet smoothly along the wave curl
+            const dx = pt.vx * 0.35 + cosWave * pt.waveAmp * 0.65;
+            const dy = pt.vy * 0.35 - sinWave * pt.waveAmp * 0.35;
+            const angle = Math.atan2(dy, dx);
 
             ctx.fillStyle = `rgba(${pt.r}, ${pt.g}, ${pt.b}, ${alpha.toFixed(3)})`;
-            ctx.fillRect(px, py, sz, sz);
+            ctx.beginPath();
+            ctx.ellipse(px, py, radius * 1.48, radius * 0.72, angle, 0, Math.PI * 2);
+            ctx.fill();
           }
         }
       }
@@ -185,8 +217,26 @@ export const ParticleDisintegrationHero: React.FC<ParticleDisintegrationHeroProp
   }, [fullBleed]);
 
   const clamped = Math.max(0, Math.min(1, scrollProgress));
-  const photoOpacity = Math.max(0, 1 - clamped * 1.35);
-  const clipTop = Math.min(35, clamped * 18);
+  const photoOpacity = Math.max(0, 1 - clamped * 1.32);
+
+  // Build smooth sinusoidal wave crest clip-path as scroll dissolves the plate
+  const waveClipPath = (() => {
+    if (clamped <= 0.015) return 'none';
+    const baseTop = Math.min(44, clamped * 28);
+    const amp = Math.sin(Math.min(1, clamped * 1.4) * Math.PI) * 7.5;
+    const pts: string[] = [];
+    const steps = 10;
+    for (let i = 0; i <= steps; i++) {
+      const xPct = (i / steps) * 100;
+      const yPct = Math.max(
+        0,
+        baseTop + Math.sin((i / steps) * Math.PI * 2.5 + clamped * 9.0) * amp
+      );
+      pts.push(`${xPct.toFixed(1)}% ${yPct.toFixed(1)}%`);
+    }
+    pts.push('100% 100%', '0% 100%');
+    return `polygon(${pts.join(', ')})`;
+  })();
 
   return (
     <div
@@ -195,7 +245,7 @@ export const ParticleDisintegrationHero: React.FC<ParticleDisintegrationHeroProp
         fullBleed ? 'overflow-hidden' : 'overflow-visible'
       } ${className}`}
     >
-      {/* Underlying crisp photographic plate */}
+      {/* Underlying crisp photographic plate with wavy scroll dissolve */}
       <div
         className={`w-full h-full overflow-hidden transition-opacity duration-75 ${
           fullBleed
@@ -204,8 +254,11 @@ export const ParticleDisintegrationHero: React.FC<ParticleDisintegrationHeroProp
         }`}
         style={{
           opacity: imageReady ? photoOpacity : 1,
-          clipPath: `inset(${clipTop.toFixed(1)}% 0% ${(clipTop * 0.45).toFixed(1)}% 0%)`,
-          transform: `translate3d(0, ${(-clamped * 28).toFixed(1)}px, 0) scale(${(1 + clamped * 0.045).toFixed(4)})`,
+          clipPath: waveClipPath,
+          transform: `translate3d(0, ${(-clamped * 24).toFixed(1)}px, 0) scale(${(
+            1 +
+            clamped * 0.04
+          ).toFixed(4)})`,
         }}
       >
         <img
@@ -220,7 +273,7 @@ export const ParticleDisintegrationHero: React.FC<ParticleDisintegrationHeroProp
         />
       </div>
 
-      {/* Scroll-driven particle disintegration layer */}
+      {/* Scroll-driven wavy particle disintegration layer */}
       <canvas
         ref={canvasRef}
         aria-hidden="true"

@@ -20,9 +20,12 @@ import { ActiveTab } from './Header';
 import { LayeredRevealCurtain } from './LayeredRevealCurtain';
 import { ParticleDisintegrationHero } from './ParticleDisintegrationHero';
 import { ThreeComputeSculpture } from './ThreeComputeSculpture';
+import { ThreeSectionVideoBackground } from './ThreeSectionVideoBackground';
 import edgeSiliconImg from '../assets/images/cs_edge_silicon_1797048800030.jpg';
 import routingOpticsImg from '../assets/images/cs_routing_optics_1797048800516.jpg';
 import heroMonolithImg from '../assets/images/hero_cs_monolith_1797048798365.jpg';
+import studioRagImg from '../assets/images/cs_studio_rag_1797096399815.jpg';
+import policyLedgerImg from '../assets/images/cs_policy_ledger_1797096398624.jpg';
 
 interface LandingPageProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -74,6 +77,7 @@ const ARC_CARDS: ArcDeckCard[] = [
     title: '3-Agent Document Pipeline',
     metric: 'SQLite Persistent',
     summary: 'Ingest PDFs and Excel gradebooks locally with anonymized semantic indexing.',
+    image: studioRagImg,
     detail: 'Planner, Retriever, and Verifier agents collaborate on redacted records.',
   },
   {
@@ -82,6 +86,7 @@ const ARC_CARDS: ArcDeckCard[] = [
     title: 'Auditable Policy Ledger',
     metric: '100% Traceable',
     summary: 'Override model routing thresholds and inspect token-by-token rationale.',
+    image: policyLedgerImg,
     detail: 'Every routing decision logs baseline flagship cost vs realized spend.',
   },
 ];
@@ -115,8 +120,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [pulseCta, setPulseCta] = useState(false);
 
-  // Stage 3: Interruptible Card Arc Carousel with live pointer drag + rubber-band overscroll
-  const [arcIndex, setArcIndex] = useState<number>(1);
+  // Stage 3: Interruptible Card Arc Carousel with live pointer drag + rubber-band overscroll (starts at middle card)
+  const [arcIndex, setArcIndex] = useState<number>(() => Math.floor(ARC_CARDS.length / 2));
   const [rubberOffset, setRubberOffset] = useState<number>(0);
   const [isDraggingArc, setIsDraggingArc] = useState<boolean>(false);
   const dragStartX = useRef<number | null>(null);
@@ -134,6 +139,27 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [demoPulsing, setDemoPulsing] = useState(false);
   const demoSectionRef = useRef<HTMLElement>(null);
   const demoTriggeredRef = useRef<boolean>(false);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const section2Ref = useRef<HTMLElement>(null);
+  const [section2Top, setSection2Top] = useState<number>(0);
+
+  useEffect(() => {
+    const updateOffset = () => {
+      if (section2Ref.current) {
+        setSection2Top(section2Ref.current.offsetTop);
+      }
+    };
+    updateOffset();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateOffset);
+    if (shellRef.current) ro.observe(shellRef.current);
+    if (section2Ref.current) ro.observe(section2Ref.current);
+    window.addEventListener('resize', updateOffset, { passive: true });
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateOffset);
+    };
+  }, []);
 
   useEffect(() => {
     let ticking = false;
@@ -174,6 +200,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       title: 'Heuristic Pre-Flight',
       meta: '3.8ms Edge Sweep',
       icon: Terminal,
+      image: edgeSiliconImg,
+      imageAlt: 'Edge silicon NPU module and frosted optical lens resting on porous concrete',
       summary:
         'Evaluates structural tokens, PII regex signatures, and deterministic schemas locally before a single byte leaves your host.',
       metrics: [
@@ -188,6 +216,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       title: 'Vector Scoring',
       meta: '0–100 Index',
       icon: Compass,
+      image: policyLedgerImg,
+      imageAlt: 'Precision brushed titanium calibration dial with glowing orange scoring beam',
       summary:
         'Scores semantic difficulty along reasoning depth, code AST branching, and domain synthesis without calling an external classifier.',
       metrics: [
@@ -202,6 +232,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       title: 'Parallel Splitting',
       meta: 'Concurrent Bus',
       icon: Layers,
+      image: routingOpticsImg,
+      imageAlt: 'Slotted optical glass waveguides splitting a single light beam into parallel lanes',
       summary:
         'Decomposes multi-intent prompts into parallel sub-tasks dispatched simultaneously across edge and lightweight cloud models.',
       metrics: [
@@ -216,6 +248,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       title: 'SQLite Audit Ledger',
       meta: '68.4% Savings',
       icon: TrendingDown,
+      image: studioRagImg,
+      imageAlt: 'Stepped obsidian and frosted glass storage index plates linked by optical threads',
       summary:
         'Commits every execution trace, anonymization log, and cost delta to local SQLite persistence for instant governance audits.',
       metrics: [
@@ -366,14 +400,29 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   };
 
   return (
-    <div className="glisse-shell relative w-full overflow-x-clip">
+    <div ref={shellRef} className="glisse-shell relative w-full overflow-x-clip">
+      {/* Continuous 3D Animated Video Background spanning Sections 2, 3, 4, and Footer (excluded from Hero section 1) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-0 right-0 bottom-0 z-0"
+        style={{ top: section2Top > 0 ? `${section2Top}px` : '100vh' }}
+      >
+        <div className="sticky top-0 h-screen w-full overflow-hidden">
+          <ThreeSectionVideoBackground isDark={isDark} />
+        </div>
+      </div>
+
       {/* ========================================================================
           HERO STAGE — Full-Bleed Section Background Imagery + Readability Scrim
           Spans the entire homepage hero section edge-to-edge under transparent header
          ======================================================================== */}
-      <section className="relative min-h-screen w-full overflow-hidden flex flex-col justify-center pt-24 pb-16 lg:pt-28 lg:pb-20">
-        {/* Full-Section Background Media Layer */}
-        <div className="absolute inset-0 w-full h-full z-0">
+      <section
+        className={`relative z-10 min-h-screen w-full overflow-hidden bg-[#EAE6DF] dark:bg-[#111316] flex flex-col justify-center pt-24 lg:pt-28 lg:pb-20 ${
+          heroMedia === 'sculpture' ? 'pb-24' : 'pb-16'
+        }`}
+      >
+        {/* Full-Section Background Media Layer (auto stacking context lets internal z-30 dock sit above scrims) */}
+        <div className="absolute inset-0 w-full h-full">
           {heroMedia === 'photo' ? (
             <ParticleDisintegrationHero fullBleed scrollProgress={scrollProgress} />
           ) : (
@@ -412,12 +461,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </h1>
 
             {/* Generously spaced editorial description */}
-            <p className="max-w-lg text-base sm:text-lg leading-relaxed text-[#2B2E33] dark:text-[#D6D2CC] font-normal">
+            <p
+              className="max-w-lg text-base sm:text-lg leading-relaxed text-[#2B2E33] dark:text-[#D6D2CC] font-normal reveal-line"
+              style={{ animationDelay: '0.18s' }}
+            >
               NexusRoute scores task complexity in 3.8ms, redacts sensitive records locally, and directs every token to the exact compute tier it deserves.
             </p>
 
-            {/* Primary CTA (Fitts's Law >=48px target + Interruptible instant navigation + Secondary Arrow) */}
-            <div className="flex flex-wrap items-center gap-6 pt-2">
+            {/* Primary CTA (Fitts's Law >=48px target) */}
+            <div
+              className="flex flex-wrap items-center gap-6 pt-2 reveal-line"
+              style={{ animationDelay: '0.26s' }}
+            >
               <GlisseButton
                 variant="filled"
                 size="lg"
@@ -435,20 +490,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <ArrowRight className="w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-1" />
                 </span>
               </GlisseButton>
-
-              <button
-                type="button"
-                onClick={() => onNavigate('studio')}
-                className="tag-transparent tactile-press group text-sm font-medium text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] transition-colors flex items-center gap-1.5 cursor-pointer py-2 min-h-[44px]"
-              >
-                <span>Enter Agent Studio</span>
-                <ChevronRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
-              </button>
             </div>
 
             {/* Transparent Borderless Key Figures Spread Cleanly */}
             <div className="pt-8 grid grid-cols-3 gap-6 max-w-lg border-t border-[#121417]/15 dark:border-[#F3EFEA]/15">
-              <div>
+              <div className="reveal-line" style={{ animationDelay: '0.32s' }}>
                 <div className="font-display text-2xl sm:text-3xl font-semibold text-[#121417] dark:text-[#F3EFEA] tabular-nums">
                   68.4%
                 </div>
@@ -456,7 +502,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   Cost Reduction
                 </div>
               </div>
-              <div>
+              <div className="reveal-line" style={{ animationDelay: '0.38s' }}>
                 <div className="font-display text-2xl sm:text-3xl font-semibold text-[#121417] dark:text-[#F3EFEA] tabular-nums">
                   98.6%
                 </div>
@@ -464,7 +510,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   Quality Parity
                 </div>
               </div>
-              <div>
+              <div className="reveal-line" style={{ animationDelay: '0.44s' }}>
                 <div className="font-display text-2xl sm:text-3xl font-semibold text-[#E84D1C] tabular-nums">
                   3.8ms
                 </div>
@@ -475,19 +521,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
 
-          {/* Right Bottom Anchor — Media Plate / 3D Monolith Switch floating cleanly over open background */}
-          <div className="lg:col-span-5 xl:col-span-5 flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end justify-end gap-3 pointer-events-auto">
-            <span className="tag-transparent text-[11px] font-mono uppercase tracking-wider text-[#121417]/80 dark:text-[#F3EFEA]/80">
-              {heroMedia === 'photo'
-                ? 'Scroll to disintegrate · Full-Bleed Plate'
-                : 'Drag empty stage to orbit · Procedural WebGL2'}
-            </span>
+          {/* Right Bottom Anchor — Media Plate / 3D Monolith Switch */}
+          <div className="lg:col-span-5 xl:col-span-5 flex items-center justify-start lg:justify-end pointer-events-auto">
             <GlisseSegmented
-              size="sm"
+              size="md"
               value={heroMedia}
               onValueChange={(val) =>
                 setHeroMedia(val === 'sculpture' ? 'sculpture' : 'photo')
               }
+              className="hero-media-switch shadow-[0_12px_30px_rgba(18,20,23,0.14)] dark:shadow-[0_12px_30px_rgba(0,0,0,0.45)]"
               items={[
                 { value: 'photo', label: 'Physical Plate' },
                 { value: 'sculpture', label: '3D Monolith' },
@@ -499,27 +541,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* ========================================================================
           SECTION 2 — LayeredRevealCurtain + Expand-The-Same-Element Architecture
-          Poured concrete surface, transparent borderless tags, blurred crossfade
+          Translucent readability scrim over continuous 3D animated background
          ======================================================================== */}
-      <section className="surface-concrete py-20 sm:py-28 border-y border-[#121417]/8 dark:border-[#F3EFEA]/8">
+      <section
+        ref={section2Ref}
+        className="relative z-10 bg-[#EAE6DF]/34 dark:bg-[#111316]/38 py-20 sm:py-28 border-y border-[#121417]/10 dark:border-[#F3EFEA]/10"
+      >
         <LayeredRevealCurtain className="max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 space-y-14">
           <div
             data-curtain-item
-            className="flex flex-col md:flex-row md:items-end justify-between gap-6"
+            className="flex flex-col items-center text-center gap-4 max-w-3xl mx-auto"
           >
-            <div className="space-y-3 max-w-2xl">
-              <div className="tag-transparent text-xs font-mono uppercase tracking-[0.18em] text-[#E84D1C]">
-                01 / Execution Mechanics
-              </div>
+            <div className="space-y-4">
               <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#121417] dark:text-[#F3EFEA] leading-[1.06]">
                 Every query takes the lightest viable path.
               </h2>
+              <div
+                data-reveal-rule
+                aria-hidden="true"
+                className="h-[2px] w-14 bg-[#E84D1C] mx-auto rounded-full"
+              />
             </div>
 
             <button
               type="button"
               onClick={() => onNavigate('policy')}
-              className="tag-transparent self-start md:self-auto flex items-center gap-2 text-sm font-medium text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] cursor-pointer transition-colors"
+              className="tag-transparent flex items-center gap-2 text-sm font-medium text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] cursor-pointer transition-colors pt-1"
             >
               <Sliders className="w-4 h-4 text-[#E84D1C]" />
               <span>Configure Threshold Policy</span>
@@ -549,10 +596,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     }
                   }}
                   aria-expanded={isExpanded}
-                  className={`rounded-3xl transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] p-6 sm:p-7 flex flex-col justify-between cursor-pointer ${
+                  className={`group rounded-3xl transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] p-6 sm:p-7 flex flex-col justify-between cursor-pointer ${
                     isExpanded
-                      ? 'lg:col-span-6 bg-[#121417] dark:bg-[#1E2128] text-[#F3EFEA] shadow-[0_24px_60px_rgba(18,20,23,0.22)]'
-                      : 'tactile-press lg:col-span-2 bg-[#EAE6DF]/75 dark:bg-[#16191E] hover:bg-[#EAE6DF] dark:hover:bg-[#1D2026] text-[#121417] dark:text-[#F3EFEA]'
+                      ? 'lg:col-span-6 bg-[#121417]/96 dark:bg-[#1E2128]/96 text-[#F3EFEA] shadow-[0_24px_60px_rgba(18,20,23,0.22)]'
+                      : 'tactile-press lg:col-span-2 bg-[#EAE6DF]/92 dark:bg-[#16191E]/92 hover:bg-[#EAE6DF] dark:hover:bg-[#1D2026] text-[#121417] dark:text-[#F3EFEA] border border-[#121417]/8 dark:border-[#F3EFEA]/8'
                   }`}
                 >
                   <div className="space-y-4">
@@ -587,13 +634,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
                     {isExpanded && (
                       <div className="space-y-5 pt-2 follow-through">
-                        <p className="text-sm text-[#D6D2CC] leading-relaxed">
+                        <p className="text-sm text-[#D6D2CC] leading-relaxed reveal-line">
                           {stage.summary}
                         </p>
 
                         <div className="grid grid-cols-2 gap-4 pt-2 border-t border-white/10">
-                          {stage.metrics.map((m) => (
-                            <div key={m.k}>
+                          {stage.metrics.map((m, mIdx) => (
+                            <div
+                              key={m.k}
+                              className="reveal-line"
+                              style={{ animationDelay: `${0.08 + mIdx * 0.06}s` }}
+                            >
                               <div className="tag-transparent text-[11px] font-mono text-[#989690]">
                                 {m.k}
                               </div>
@@ -636,10 +687,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </div>
 
                   {!isExpanded && (
-                    <span className="tag-transparent pt-6 text-xs font-mono text-[#E84D1C] inline-flex items-center gap-1">
-                      <span>Inspect</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </span>
+                    <div className="pt-5 space-y-4">
+                      <div className="relative w-full h-28 sm:h-32 rounded-2xl overflow-hidden border border-[#121417]/10 dark:border-white/10">
+                        <img
+                          src={stage.image}
+                          alt={stage.imageAlt}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent pointer-events-none" />
+                      </div>
+                      <span className="tag-transparent text-xs font-mono text-[#E84D1C] inline-flex items-center gap-1">
+                        <span>Inspect</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </span>
+                    </div>
                   )}
                 </div>
               );
@@ -651,22 +713,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* ========================================================================
           SECTION 3 — Card Arc Carousel + 3D Card Zoom + Rubber Band Past The Edge
          ======================================================================== */}
-      <section className="surface-paper py-20 sm:py-28 overflow-hidden">
+      <section className="relative z-10 bg-[#F3EFEA]/28 dark:bg-[#0D0F14]/32 py-20 sm:py-28 overflow-hidden">
         <LayeredRevealCurtain className="max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 space-y-12">
           <div
             data-curtain-item
-            className="flex flex-col sm:flex-row sm:items-end justify-between gap-6"
+            className="flex flex-col items-center text-center gap-5 max-w-3xl mx-auto"
           >
-            <div className="space-y-3 max-w-xl">
-              <div className="tag-transparent text-xs font-mono uppercase tracking-[0.18em] text-[#E84D1C]">
-                02 / System Proofs
-              </div>
+            <div className="space-y-4">
               <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#121417] dark:text-[#F3EFEA] leading-[1.06]">
                 Physical containment for digital inference.
               </h2>
+              <div
+                data-reveal-rule
+                aria-hidden="true"
+                className="h-[2px] w-14 bg-[#E84D1C] mx-auto rounded-full"
+              />
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center justify-center gap-3">
               <button
                 type="button"
                 onClick={() => shiftArc(-1)}
@@ -675,7 +739,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
-              <span className="font-mono text-xs text-[#585B60] dark:text-[#989690] tabular-nums min-w-[3.5rem] text-center">
+              <span
+                data-reveal-line
+                className="font-mono text-xs text-[#585B60] dark:text-[#989690] tabular-nums min-w-[3.5rem] text-center"
+              >
                 0{arcIndex + 1} / 0{ARC_CARDS.length}
               </span>
               <button
@@ -740,7 +807,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       <div className="relative w-full h-44 -mt-1 rounded-2xl overflow-hidden shrink-0">
                         <img
                           src={card.image}
-                          alt={card.title}
+                          alt={`${card.title}: ${card.detail}`}
+                          referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                           draggable={false}
                         />
@@ -768,7 +836,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       </div>
 
                       <div className="pt-3 border-t border-current/10 flex items-baseline justify-between gap-2">
-                        <span className="font-mono text-sm font-semibold tabular-nums">
+                        <span
+                          data-reveal-line
+                          className="font-mono text-sm font-semibold tabular-nums"
+                        >
                           {card.metric}
                         </span>
                         <span className="tag-transparent text-[11px] font-mono opacity-75">
@@ -789,154 +860,244 @@ export const LandingPage: React.FC<LandingPageProps> = ({
          ======================================================================== */}
       <section
         ref={demoSectionRef}
-        className="surface-concrete py-20 sm:py-28 border-t border-[#121417]/8 dark:border-[#F3EFEA]/8"
+        className="relative z-10 bg-[#EAE6DF]/34 dark:bg-[#111316]/38 py-20 sm:py-28 border-t border-[#121417]/10 dark:border-[#F3EFEA]/10"
       >
-        <LayeredRevealCurtain className="max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
-          {/* Left: Prompt Bench */}
-          <div data-curtain-item className="lg:col-span-6 space-y-6">
-            <div className="tag-transparent text-xs font-mono uppercase tracking-[0.18em] text-[#E84D1C]">
-              03 / Scroll-Triggered Demo
-            </div>
+        <LayeredRevealCurtain className="max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 space-y-12">
+          {/* Centered Section Header */}
+          <div
+            data-curtain-item
+            className="flex flex-col items-center text-center gap-4 max-w-2xl mx-auto"
+          >
             <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#121417] dark:text-[#F3EFEA] leading-[1.06]">
               Test a payload before deploying.
             </h2>
+            <div
+              data-reveal-rule
+              aria-hidden="true"
+              className="h-[2px] w-14 bg-[#E84D1C] mx-auto rounded-full"
+            />
             <p className="text-sm sm:text-base text-[#585B60] dark:text-[#989690] max-w-lg leading-relaxed">
               Run real signal profiling and PII interception against our live routing analyzer—no external keys required.
             </p>
-
-            {/* Transparent preset selector links */}
-            <div className="flex flex-wrap gap-4 pt-1">
-              {DEMO_PRESETS.map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => {
-                    setDemoPrompt(preset.prompt);
-                    runLiveDemo(preset.prompt);
-                  }}
-                  className={`tag-transparent text-xs font-mono underline underline-offset-4 cursor-pointer transition-colors ${
-                    demoPrompt === preset.prompt
-                      ? 'text-[#E84D1C] font-semibold'
-                      : 'text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA]'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-4">
-              <textarea
-                value={demoPrompt}
-                onChange={(e) => setDemoPrompt(e.target.value)}
-                rows={4}
-                aria-label="Test prompt payload"
-                className="w-full rounded-2xl bg-[#EAE6DF] dark:bg-[#111316] border border-[#121417]/15 dark:border-[#F3EFEA]/15 p-4 text-sm text-[#121417] dark:text-[#F3EFEA] focus:outline-hidden focus:ring-2 focus:ring-[#E84D1C] resize-none"
-              />
-
-              <GlisseButton
-                variant="filled"
-                size="lg"
-                tint="#E84D1C"
-                loading={demoLoading}
-                onClick={() => runLiveDemo()}
-                className={`tactile-press !min-h-[46px] !px-6 !py-3 !h-auto !text-sm !font-semibold !text-white cursor-pointer ${
-                  demoPulsing ? 'pulse-confirm' : ''
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Analyze Route</span>
-                </span>
-              </GlisseButton>
-            </div>
           </div>
 
-          {/* Right: Live Dispatch Readout */}
-          <div
-            data-curtain-item
-            className="lg:col-span-6 rounded-[28px] bg-[#121417] text-[#F3EFEA] p-7 sm:p-9 space-y-6 shadow-[0_28px_70px_rgba(18,20,23,0.22)]"
-          >
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
-              <span className="font-mono text-xs uppercase tracking-wider text-[#989690]">
-                Routing Decision Vector
-              </span>
-              <span className="tag-transparent font-mono text-xs text-[#FF5C28]">
-                {demoResult ? 'Evaluated' : 'Ready'}
-              </span>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
+            {/* Left: Prompt Bench */}
+            <div
+              data-curtain-item
+              className="lg:col-span-6 flex flex-col justify-between space-y-5"
+            >
+              {/* Transparent preset selector links */}
+              <div className="flex flex-wrap gap-4">
+                {DEMO_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setDemoPrompt(preset.prompt);
+                      runLiveDemo(preset.prompt);
+                    }}
+                    className={`tag-transparent text-xs font-mono underline underline-offset-4 cursor-pointer transition-colors ${
+                      demoPrompt === preset.prompt
+                        ? 'text-[#E84D1C] font-semibold'
+                        : 'text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-4 flex-1 flex flex-col justify-between">
+                <textarea
+                  value={demoPrompt}
+                  onChange={(e) => setDemoPrompt(e.target.value)}
+                  rows={5}
+                  aria-label="Test prompt payload"
+                  className="w-full flex-1 min-h-[150px] rounded-2xl bg-[#EAE6DF] dark:bg-[#111316] border border-[#121417]/15 dark:border-[#F3EFEA]/15 p-4 text-sm text-[#121417] dark:text-[#F3EFEA] focus:outline-hidden focus:ring-2 focus:ring-[#E84D1C] resize-none"
+                />
+
+                <div>
+                  <GlisseButton
+                    variant="filled"
+                    size="lg"
+                    tint="#E84D1C"
+                    loading={demoLoading}
+                    onClick={() => runLiveDemo()}
+                    className={`tactile-press !min-h-[46px] !px-6 !py-3 !h-auto !text-sm !font-semibold !text-white cursor-pointer ${
+                      demoPulsing ? 'pulse-confirm' : ''
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Analyze Route</span>
+                    </span>
+                  </GlisseButton>
+                </div>
+              </div>
             </div>
 
-            {demoResult ? (
-              <div className="space-y-6 follow-through">
-                <div className="grid grid-cols-2 gap-6">
-                  <div>
-                    <div className="tag-transparent text-xs font-mono text-[#989690]">
-                      Complexity Score
-                    </div>
-                    <div className="font-display text-4xl font-bold text-white tabular-nums mt-1">
-                      {demoResult.complexityScore}
-                      <span className="text-lg text-[#989690] font-normal"> / 100</span>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="tag-transparent text-xs font-mono text-[#989690]">
-                      Cost Avoided
-                    </div>
-                    <div className="font-display text-4xl font-bold text-[#FF5C28] tabular-nums mt-1">
-                      {demoResult.estimatedSavedPct}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-2 pt-2 border-t border-white/10">
-                  <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-[#989690]">Assigned Target</span>
-                    <span className="text-white font-semibold">{demoResult.selectedModel}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-[#989690]">PII Shield</span>
-                    <span className="text-[#FF5C28] font-semibold">
-                      {demoResult.piiProtected
-                        ? 'Sensitive Patterns Masked Locally'
-                        : 'Clean Payload'}
-                    </span>
-                  </div>
-                </div>
-
-                <p className="text-sm text-[#D6D2CC] leading-relaxed">
-                  {demoResult.rationale}
-                </p>
-
-                <div className="pt-2 flex flex-wrap gap-5">
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('console')}
-                    className="tag-transparent text-xs font-mono text-white hover:text-[#FF5C28] inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <span>Inspect in Live Console</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('studio')}
-                    className="tag-transparent text-xs font-mono text-[#989690] hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <span>Upload Docs in Studio</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+            {/* Right: Live Dispatch Readout */}
+            <div
+              data-curtain-item
+              className="lg:col-span-6 rounded-[28px] bg-[#121417] text-[#F3EFEA] p-7 sm:p-9 space-y-6 shadow-[0_28px_70px_rgba(18,20,23,0.22)]"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                <span
+                  data-reveal-line
+                  className="font-mono text-xs uppercase tracking-wider text-[#989690]"
+                >
+                  Routing Decision Vector
+                </span>
+                <span className="tag-transparent font-mono text-xs text-[#FF5C28]">
+                  {demoResult ? 'Evaluated' : 'Ready'}
+                </span>
               </div>
-            ) : (
-              <div className="py-12 space-y-4 text-center">
-                <Cpu className="w-8 h-8 text-[#FF5C28] mx-auto opacity-85" />
-                <p className="text-sm text-[#D6D2CC] max-w-sm mx-auto leading-relaxed">
-                  Select a preset payload or enter any query on the left to watch complexity scoring and PII redaction execute live.
-                </p>
-              </div>
-            )}
+
+              {demoResult ? (
+                <div className="space-y-6 follow-through">
+                  <div className="grid grid-cols-2 gap-6">
+                    <div className="reveal-line" style={{ animationDelay: '0.06s' }}>
+                      <div className="tag-transparent text-xs font-mono text-[#989690]">
+                        Complexity Score
+                      </div>
+                      <div className="font-display text-4xl font-bold text-white tabular-nums mt-1">
+                        {demoResult.complexityScore}
+                        <span className="text-lg text-[#989690] font-normal"> / 100</span>
+                      </div>
+                    </div>
+                    <div className="reveal-line" style={{ animationDelay: '0.12s' }}>
+                      <div className="tag-transparent text-xs font-mono text-[#989690]">
+                        Cost Avoided
+                      </div>
+                      <div className="font-display text-4xl font-bold text-[#FF5C28] tabular-nums mt-1">
+                        {demoResult.estimatedSavedPct}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    className="space-y-2 pt-2 border-t border-white/10 reveal-line"
+                    style={{ animationDelay: '0.18s' }}
+                  >
+                    <div className="flex items-center justify-between text-xs font-mono">
+                      <span className="text-[#989690]">Assigned Target</span>
+                      <span className="text-white font-semibold">{demoResult.selectedModel}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs font-mono">
+                      <span className="text-[#989690]">PII Shield</span>
+                      <span className="text-[#FF5C28] font-semibold">
+                        {demoResult.piiProtected
+                          ? 'Sensitive Patterns Masked Locally'
+                          : 'Clean Payload'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p
+                    className="text-sm text-[#D6D2CC] leading-relaxed reveal-line"
+                    style={{ animationDelay: '0.24s' }}
+                  >
+                    {demoResult.rationale}
+                  </p>
+
+                  <div
+                    className="pt-2 flex flex-wrap gap-5 reveal-line"
+                    style={{ animationDelay: '0.28s' }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('console')}
+                      className="tag-transparent text-xs font-mono text-white hover:text-[#FF5C28] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>Inspect in Live Console</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('studio')}
+                      className="tag-transparent text-xs font-mono text-[#989690] hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>Upload Docs in Studio</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="py-12 space-y-4 text-center">
+                  <Cpu className="w-8 h-8 text-[#FF5C28] mx-auto opacity-85" />
+                  <p className="text-sm text-[#D6D2CC] max-w-sm mx-auto leading-relaxed">
+                    Select a preset payload or enter any query on the left to watch complexity scoring and PII redaction execute live.
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
         </LayeredRevealCurtain>
       </section>
+
+      {/* Landing Footer over Continuous 3D Video Background */}
+      <footer className="relative z-10 border-t border-[#121417]/10 dark:border-[#F3EFEA]/10 bg-[#EAE6DF]/68 dark:bg-[#111316]/70 py-7 px-5 sm:px-8 lg:px-12 text-xs text-[#585B60] dark:text-[#989690] font-sans flex flex-col sm:flex-row items-center justify-between gap-4 w-full transition-colors">
+        <div className="flex items-center gap-2.5">
+          <svg
+            className="w-5 h-5 text-[#121417] dark:text-[#F3EFEA]"
+            viewBox="0 0 36 36"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M6 27L18 7L30 27"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M12 27L18 16L27 27"
+              stroke="#E84D1C"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span className="font-display font-semibold text-[#121417] dark:text-[#F3EFEA]">
+            NexusRoute
+          </span>
+          <span>·</span>
+          <span>Dynamic Multi-Model Router</span>
+        </div>
+
+        <div className="flex items-center flex-wrap gap-5 text-xs font-medium">
+          <button
+            type="button"
+            onClick={() => onNavigate('features')}
+            className="tag-transparent text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] cursor-pointer transition-colors"
+          >
+            20/20 Capabilities
+          </button>
+          <button
+            type="button"
+            onClick={onOpenPrivacy}
+            className="tag-transparent text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer transition-colors"
+          >
+            Privacy & Zero-Egress
+          </button>
+          <button
+            type="button"
+            onClick={onOpenTerms}
+            className="tag-transparent text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer transition-colors"
+          >
+            Terms
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('404')}
+            className="tag-transparent text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer transition-colors"
+          >
+            404 View
+          </button>
+        </div>
+      </footer>
     </div>
   );
 };

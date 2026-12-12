@@ -8,6 +8,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { Header, ActiveTab } from './components/Header';
 import { LandingPage } from './components/LandingPage';
 import { Preloader } from './components/Preloader';
+import { PulseflowDashboardLayout } from './components/PulseflowDashboardLayout';
 import { LiveConsole } from './components/LiveConsole';
 import { MultiPartDecomposer } from './components/MultiPartDecomposer';
 import { BenchmarkVisualizer } from './components/BenchmarkVisualizer';
@@ -135,24 +136,26 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden surface-paper text-[#121417] dark:text-[#F3EFEA] flex flex-col selection:bg-[#E84D1C] selection:text-white font-sans antialiased transition-colors duration-200">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip surface-paper text-[#121417] dark:text-[#F3EFEA] flex flex-col selection:bg-[#E84D1C] selection:text-white font-sans antialiased transition-colors duration-200">
       <Preloader />
 
-      {/* Top Bar Navigation */}
-      <Header
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        policy={policy}
-        totalSavedUsd={metrics?.totalCostSavedUsd || 0}
-        currentUser={currentUser}
-      />
+      {/* Top Bar Navigation for Landing */}
+      {activeTab === 'landing' && (
+        <Header
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          policy={policy}
+          totalSavedUsd={metrics?.totalCostSavedUsd || 0}
+          currentUser={currentUser}
+        />
+      )}
 
       {/* Main Content Viewport */}
       <main
-        className={`flex-1 w-full overflow-x-hidden ${
+        className={`flex-1 w-full overflow-x-clip ${
           activeTab === 'landing'
             ? 'pt-0 pb-0'
-            : 'px-4 sm:px-6 lg:px-8 pt-24 pb-12 max-w-[1440px] mx-auto'
+            : 'p-0'
         }`}
       >
         {activeTab === 'landing' && (
@@ -164,7 +167,23 @@ export default function App() {
         )}
 
         {activeTab !== 'landing' && (
-          <div className="space-y-8">
+          <PulseflowDashboardLayout
+            activeTab={activeTab}
+            setActiveTab={setActiveTab}
+            currentUser={currentUser}
+            metrics={metrics}
+            policy={policy}
+            models={models}
+            onSignIn={handleGoogleSignIn}
+            onRefresh={() => fetchSystemData(Boolean(currentUser))}
+            onSelectTrace={(t, focusOverride) => {
+              setSelectedTrace(t);
+              setFocusOverrideModal(Boolean(focusOverride));
+            }}
+            onOpenPrivacy={() => setIsPrivacyOpen(true)}
+            onOpenTerms={() => setIsTermsOpen(true)}
+          >
+            <div className="space-y-8">
             {activeTab === 'console' && (
               <LiveConsole
                 models={models}
@@ -261,72 +280,10 @@ export default function App() {
             )}
 
             {activeTab === '404' && <Custom404 onNavigate={(t) => setActiveTab(t)} />}
-          </div>
+            </div>
+          </PulseflowDashboardLayout>
         )}
       </main>
-
-      {/* Quiet Editorial Footer */}
-      <footer className="border-t border-[#121417]/10 dark:border-[#F3EFEA]/10 surface-paper py-7 px-5 sm:px-8 lg:px-12 text-xs text-[#585B60] dark:text-[#989690] font-sans flex flex-col sm:flex-row items-center justify-between gap-4 w-full mt-auto transition-colors">
-        <div className="flex items-center gap-2.5">
-          <svg
-            className="w-5 h-5 text-[#121417] dark:text-[#F3EFEA]"
-            viewBox="0 0 36 36"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M6 27L18 7L30 27"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M12 27L18 16L27 27"
-              stroke="#E84D1C"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <span className="font-display font-semibold text-[#121417] dark:text-[#F3EFEA]">
-            NexusRoute
-          </span>
-          <span>·</span>
-          <span>Dynamic Multi-Model Router</span>
-        </div>
-
-        <div className="flex items-center flex-wrap gap-5 text-xs font-medium">
-          <button
-            type="button"
-            onClick={() => setActiveTab('features')}
-            className="tag-transparent text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] cursor-pointer transition-colors"
-          >
-            20/20 Capabilities
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsPrivacyOpen(true)}
-            className="tag-transparent text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer transition-colors"
-          >
-            Privacy & Zero-Egress
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsTermsOpen(true)}
-            className="tag-transparent text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer transition-colors"
-          >
-            Terms
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('404')}
-            className="tag-transparent text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer transition-colors"
-          >
-            404 View
-          </button>
-        </div>
-      </footer>
 
       {/* Legal & Cookie Compliance Modals */}
       <LegalModals

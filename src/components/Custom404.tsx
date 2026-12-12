@@ -80,104 +80,113 @@ export const Custom404: React.FC<Custom404Props> = ({
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-10 py-6">
-      <div className="surface-concrete border editorial-hairline rounded-[28px] p-8 sm:p-12 text-center space-y-5">
-        <div className="max-w-xl mx-auto space-y-4">
-          <div className="typo-overline inline-flex items-center gap-2">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            <span>HTTP 404 · Unresolved Route Detected</span>
+    <div className="py-2">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Left: Diagnostic, Route Search & Recovery Actions */}
+        <div className="lg:col-span-7 panel-surface rounded-[22px] p-6 flex flex-col justify-between space-y-5">
+          <div className="space-y-3">
+            <div className="typo-overline inline-flex items-center gap-2">
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>HTTP 404 &middot; Unresolved Route</span>
+            </div>
+
+            <div className="flex items-baseline gap-4 flex-wrap">
+              <div className="text-5xl sm:text-6xl font-extrabold tracking-tight text-[#121417] dark:text-[#F3EFEA] font-display leading-none tabular-nums">
+                4<span className="text-[#E84D1C] dark:text-[#FF5C28]">0</span>4
+              </div>
+              <h1 className="typo-h2">The requested routing path does not exist.</h1>
+            </div>
+
+            <p className="typo-body text-[#585B60] dark:text-[#989690]">
+              The endpoint{' '}
+              <code className="px-1.5 py-0.5 font-mono text-[#121417] dark:text-[#F3EFEA] underline underline-offset-4">
+                {attemptedPath}
+              </code>{' '}
+              was either moved, partitioned during dynamic query splitting, or does not match any registered system handlers.
+            </p>
           </div>
 
-          <div className="text-7xl sm:text-8xl font-extrabold tracking-tight text-[#121417] dark:text-[#F3EFEA] font-display leading-none">
-            4<span className="text-[#E84D1C] dark:text-[#FF5C28]">0</span>4
-          </div>
+          <div className="space-y-4 pt-3 border-t editorial-hairline">
+            <form onSubmit={handleSearch} className="flex gap-2.5 glisse-shell">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-[#585B60] dark:text-[#989690] absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search modules (e.g., 'arena', 'decomposer', 'policy')..."
+                  className="w-full pl-10 pr-3.5 py-2.5 panel-input rounded-xl text-[13px] focus:outline-none focus:ring-2 focus:ring-[#E84D1C] font-sans"
+                />
+              </div>
+              <GlisseButton
+                type="submit"
+                variant="filled"
+                size="sm"
+                tint="#121417"
+                className="!px-5 !py-2.5 !min-h-[42px] !h-auto !text-[13px] !font-semibold !text-[#F3EFEA] dark:!bg-[#F3EFEA] dark:!text-[#121417] cursor-pointer"
+              >
+                Locate
+              </GlisseButton>
+            </form>
 
-          <h1 className="typo-h2 text-2xl">The requested routing path does not exist.</h1>
+            {testResult && (
+              <div className="text-[#121417] dark:text-[#F3EFEA] text-[12px] font-mono flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
+                <span>{testResult}</span>
+              </div>
+            )}
 
-          <p className="typo-body">
-            The endpoint{' '}
-            <code className="px-1.5 py-0.5 font-mono text-[#121417] dark:text-[#F3EFEA] underline underline-offset-4">
-              {attemptedPath}
-            </code>{' '}
-            was either moved, partitioned during dynamic query splitting, or does not match any registered system handlers.
-          </p>
-
-          <form onSubmit={handleSearch} className="pt-2 flex gap-2.5 max-w-md mx-auto glisse-shell">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[#585B60] dark:text-[#989690] absolute left-3.5 top-3" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search modules (e.g., 'arena', 'decomposer', 'policy')..."
-                className="w-full pl-10 pr-3.5 py-2.5 panel-input rounded-xl text-[13px] focus:outline-none focus:ring-2 focus:ring-[#E84D1C] font-sans"
-              />
+            <div className="flex items-center gap-4 flex-wrap glisse-shell">
+              <button
+                type="button"
+                onClick={() => onNavigate('landing')}
+                className="tag-transparent flex items-center gap-1.5 text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] text-[13px] font-semibold cursor-pointer transition-colors"
+              >
+                <Home className="w-4 h-4" />
+                <span>Return to Overview</span>
+              </button>
+              <GlisseButton
+                variant="filled"
+                size="sm"
+                tint="#E84D1C"
+                onClick={() => onNavigate('console')}
+                className="!px-4 !py-2 !min-h-[38px] !h-auto !text-[12px] !font-semibold !text-white cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Launch Router Console</span>
+                </span>
+              </GlisseButton>
             </div>
-            <GlisseButton
-              type="submit"
-              variant="filled"
-              size="sm"
-              tint="#121417"
-              className="!px-5 !py-2.5 !min-h-[42px] !h-auto !text-[13px] !font-semibold !text-[#F3EFEA] dark:!bg-[#F3EFEA] dark:!text-[#121417] cursor-pointer"
-            >
-              Locate
-            </GlisseButton>
-          </form>
-
-          {testResult && (
-            <div className="pt-2 text-[#121417] dark:text-[#F3EFEA] text-[13px] font-mono flex items-center justify-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
-              <span>{testResult}</span>
-            </div>
-          )}
-
-          <div className="pt-3 flex items-center justify-center gap-5 flex-wrap glisse-shell">
-            <button
-              type="button"
-              onClick={() => onNavigate('landing')}
-              className="tag-transparent flex items-center gap-1.5 text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] text-[13px] font-semibold cursor-pointer transition-colors"
-            >
-              <Home className="w-4 h-4" />
-              <span>Return to Overview</span>
-            </button>
-            <GlisseButton
-              variant="filled"
-              size="md"
-              tint="#E84D1C"
-              onClick={() => onNavigate('console')}
-              className="!px-5 !py-2.5 !min-h-[42px] !h-auto !text-[13px] !font-semibold !text-white cursor-pointer"
-            >
-              <span className="flex items-center gap-1.5">
-                <Zap className="w-4 h-4" />
-                <span>Launch Router Console</span>
-              </span>
-            </GlisseButton>
           </div>
         </div>
-      </div>
 
-      <div className="space-y-4">
-        <h2 className="typo-label px-1">Registered Active Routes & Destinations</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 border-y editorial-hairline divide-y md:divide-y-0 md:divide-x editorial-hairline">
-          {popularRoutes.map((route, idx) => {
-            const Icon = route.icon;
-            return (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => onNavigate(route.tab)}
-                className="p-5 text-left hover:bg-[#121417]/[0.03] dark:hover:bg-[#F3EFEA]/[0.04] transition-colors group cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5 mb-2">
-                  <Icon className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28] shrink-0" />
-                  <span className="font-display text-base font-bold text-[#121417] dark:text-[#F3EFEA] group-hover:text-[#E84D1C] transition-colors">
-                    {route.name}
-                  </span>
-                </div>
-                <p className="typo-body text-[13px] text-[#585B60] dark:text-[#989690]">{route.desc}</p>
-              </button>
-            );
-          })}
+        {/* Right: Active Registered Destinations */}
+        <div className="lg:col-span-5 surface-concrete border editorial-hairline rounded-[22px] p-5 space-y-3">
+          <div className="typo-label pb-2 border-b editorial-hairline">
+            Registered Active Destinations
+          </div>
+          <div className="divide-y editorial-hairline">
+            {popularRoutes.map((route, idx) => {
+              const Icon = route.icon;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => onNavigate(route.tab)}
+                  className="w-full py-3 px-2 text-left hover:bg-[#121417]/[0.03] dark:hover:bg-[#F3EFEA]/[0.04] transition-colors group cursor-pointer rounded-lg"
+                >
+                  <div className="flex items-center gap-2 mb-0.5">
+                    <Icon className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28] shrink-0" />
+                    <span className="font-display text-sm font-bold text-[#121417] dark:text-[#F3EFEA] group-hover:text-[#E84D1C] transition-colors">
+                      {route.name}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#585B60] dark:text-[#989690] pl-5.5">{route.desc}</p>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

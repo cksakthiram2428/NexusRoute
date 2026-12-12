@@ -11,8 +11,6 @@ import {
 } from 'lucide-react';
 import { Button as GlisseButton } from 'glisse';
 import { ActiveTab } from './Header';
-import { TopPanelBar, BottomNextStep } from './PanelNavigation';
-import { LayeredRevealCurtain } from './LayeredRevealCurtain';
 import { WorkspaceAuthGate } from './WorkspaceAuthGate';
 import { UserSession } from './LoginPage';
 import { authFetch } from '../lib/firebase';
@@ -37,24 +35,16 @@ const INITIAL_MESSAGES: ChatMessage[] = [
   {
     id: 'msg-init-1',
     role: 'assistant',
-    content: `Hello! I am your **NexusRoute Architecture Copilot** running with high-speed LPU inference.
-
-I can assist you with:
-1. **Decomposing compound multi-part prompts** across Edge, Flash, and Flagship tiers.
-2. **Calibrating complexity thresholds** to maximize dollar savings while retaining quality parity.
-3. **Designing zero-data egress routing rules** for sensitive financial or medical PII.
-
-How can I help optimize your LLM pipeline today?`,
+    content: `Ask about decomposing multi-part prompts across Edge, Lite, and Pro tiers, calibrating policy thresholds, or enforcing PII zero-egress locks.`,
     timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    modelUsed: 'Llama 3.1 8B (Groq LPUs / Fast Inference)',
   },
 ];
 
 const SUGGESTED_QUERIES = [
   'How to split a 3-part invoice processing prompt across Local and Pro tiers?',
-  'What is the threshold score where Gemini Flash outperforms local Llama 3.2?',
-  'Explain how to measure Pareto quality parity within 1.3% variance on GSM8K.',
-  'Analyze the token cost difference of running 100,000 daily extractions on Edge vs Cloud.',
+  'Where does Gemini Flash-Lite beat Local Llama 3.2?',
+  'How do I enforce HIPAA zero-egress PII locks?',
+  'Compare 100k daily extractions on Edge vs Cloud.',
 ];
 
 export const ChatCopilot: React.FC<ChatCopilotProps> = ({
@@ -81,9 +71,9 @@ export const ChatCopilot: React.FC<ChatCopilotProps> = ({
     return (
       <WorkspaceAuthGate
         currentTab="chat"
-        overline="08 / Groq LPU Architecture Copilot"
+        overline="08 / Architecture Copilot"
         title="NexusRoute Architecture Copilot"
-        description="Sign in with your Google account to consult the high-speed LPU copilot on prompt decomposition, cost threshold calibration, and zero-egress architecture."
+        description="Sign in with your Google account to consult the high-speed copilot on prompt decomposition, cost threshold calibration, and zero-egress architecture."
         onSignIn={onSignIn}
         onNavigate={onNavigate}
       />
@@ -149,121 +139,68 @@ export const ChatCopilot: React.FC<ChatCopilotProps> = ({
   };
 
   return (
-    <div className="w-full space-y-8">
-      {onNavigate && <TopPanelBar currentTab="chat" onNavigate={onNavigate} />}
-
-      <LayeredRevealCurtain className="space-y-8">
-        {/* Editorial Header */}
-        <div
-          data-curtain-item
-          className="pb-6 border-b editorial-hairline flex flex-col md:flex-row md:items-end justify-between gap-6"
-        >
-          <div className="space-y-2.5 max-w-2xl">
-            <div className="typo-overline">08 / Groq LPU Architecture Copilot</div>
-            <h1 className="typo-h1">NexusRoute Architecture Copilot</h1>
-            <p className="typo-lead">
-              Expert interactive guidance on prompt decomposition, complexity calibration, and zero-egress enterprise compliance.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleClear}
-            className="tag-transparent flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-[13px] font-mono underline underline-offset-4 text-[#585B60] dark:text-[#989690] hover:text-[#E84D1C] dark:hover:text-[#FF5C28] cursor-pointer transition-colors self-start md:self-auto tactile-press"
-            title="Reset conversation"
-          >
-            <Trash2 className="w-4 h-4" />
-            <span>Reset Thread</span>
-          </button>
+    <div className="w-full lg:h-[calc(100vh-11rem)] flex flex-col justify-between gap-4">
+      <div className="flex items-center justify-between gap-3 pb-3.5 border-b editorial-hairline shrink-0">
+        <div className="flex items-center gap-3">
+          <span className="typo-overline">Live LPU Routing Thread</span>
+          <span className="text-[11px] font-mono text-[#585B60] dark:text-[#989690] tabular-nums">
+            {messages.length} msg{messages.length === 1 ? '' : 's'}
+          </span>
         </div>
 
-        {/* Unboxed 3-Step Process Strip */}
-        <div
-          data-curtain-item
-          className="grid grid-cols-1 sm:grid-cols-3 border-b editorial-hairline divide-y sm:divide-y-0 sm:divide-x editorial-hairline pb-5 font-mono"
+        <button
+          type="button"
+          onClick={handleClear}
+          className="tag-transparent flex items-center gap-1.5 px-2.5 py-1 min-h-[32px] text-[12px] font-mono underline underline-offset-4 text-[#585B60] dark:text-[#989690] hover:text-[#E84D1C] dark:hover:text-[#FF5C28] cursor-pointer transition-colors tactile-press"
+          title="Reset conversation"
         >
-          <div className="py-2 sm:pr-6 flex items-baseline gap-3">
-            <span className="text-xl font-display font-bold text-[#121417] dark:text-[#F3EFEA]">
-              01 /
-            </span>
-            <div>
-              <div className="text-base text-[#121417] dark:text-[#F3EFEA] font-bold font-display">
-                Analyze Intent
-              </div>
-              <div className="text-xs text-[#585B60] dark:text-[#989690]">Extracts token signals</div>
-            </div>
-          </div>
-
-          <div className="py-2 sm:px-6 flex items-baseline gap-3">
-            <span className="text-xl font-display font-bold text-[#121417] dark:text-[#F3EFEA]">
-              02 /
-            </span>
-            <div>
-              <div className="text-base text-[#121417] dark:text-[#F3EFEA] font-bold font-display">
-                Score Complexity
-              </div>
-              <div className="text-xs text-[#585B60] dark:text-[#989690]">0–100 heuristic index</div>
-            </div>
-          </div>
-
-          <div className="py-2 sm:pl-6 flex items-baseline gap-3">
-            <span className="text-xl font-display font-bold text-[#E84D1C] dark:text-[#FF5C28]">
-              03 /
-            </span>
-            <div>
-              <div className="text-base text-[#121417] dark:text-[#F3EFEA] font-bold font-display">
-                Dispatch Tier
-              </div>
-              <div className="text-xs text-[#E84D1C] dark:text-[#FF5C28] font-semibold">
-                ~68% cost reduction
-              </div>
-            </div>
-          </div>
-        </div>
-      </LayeredRevealCurtain>
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>Reset Thread</span>
+        </button>
+      </div>
 
       {errorMsg && (
-        <div className="p-3.5 rounded-xl bg-[#E84D1C]/10 border border-[#E84D1C]/35 text-[13px] text-[#E84D1C] flex items-center gap-2">
+        <div className="p-3 rounded-xl bg-[#E84D1C]/10 border border-[#E84D1C]/35 text-[12px] text-[#E84D1C] flex items-center gap-2 shrink-0">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* Main Chat Canvas — Unboxed Hairline Stream + Concrete Input Dock */}
-      <div className="space-y-6">
-        <div className="space-y-5 max-h-[520px] overflow-y-auto pr-2">
+      {/* Main Chat Stream + Anchored Input Dock */}
+      <div className="flex-1 min-h-0 flex flex-col justify-between gap-4">
+        <div className="flex-1 min-h-[240px] space-y-3 overflow-y-auto pr-1">
           {messages.map((msg) => (
             <div
               key={msg.id}
-              className={`flex gap-3.5 leading-relaxed follow-through ${
+              className={`flex gap-2.5 leading-snug follow-through ${
                 msg.role === 'user' ? 'justify-end' : 'justify-start'
               }`}
             >
               {msg.role === 'assistant' && (
-                <div className="w-9 h-9 rounded-xl bg-[#121417] dark:bg-[#F3EFEA] text-[#E84D1C] dark:text-[#FF5C28] flex items-center justify-center shrink-0 mt-0.5">
+                <div className="w-8 h-8 rounded-lg bg-[#121417] dark:bg-[#F3EFEA] text-[#E84D1C] dark:text-[#FF5C28] flex items-center justify-center shrink-0 mt-0.5">
                   <Bot className="w-4 h-4" />
                 </div>
               )}
 
               <div
-                className={`max-w-2xl rounded-2xl p-5 space-y-2.5 ${
+                className={`max-w-2xl rounded-2xl p-3.5 space-y-2 ${
                   msg.role === 'user'
                     ? 'bg-[#121417] dark:bg-[#F3EFEA] text-[#F3EFEA] dark:text-[#121417] rounded-br-none'
                     : 'surface-concrete border editorial-hairline text-[#121417] dark:text-[#F3EFEA] rounded-bl-none'
                 }`}
               >
-                <div className="font-sans text-sm whitespace-pre-wrap leading-relaxed break-words">
+                <div className="font-sans text-[13px] whitespace-pre-wrap leading-relaxed break-words">
                   {msg.content}
                 </div>
 
                 <div
-                  className={`flex items-center justify-between pt-2.5 border-t text-[11px] font-mono flex-wrap gap-2 ${
+                  className={`flex items-center justify-between pt-2 border-t text-[10px] font-mono flex-wrap gap-2 ${
                     msg.role === 'user'
                       ? 'border-[#F3EFEA]/15 dark:border-[#121417]/15 text-[#F3EFEA]/75 dark:text-[#121417]/75'
                       : 'editorial-hairline text-[#585B60] dark:text-[#989690]'
                   }`}
                 >
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap tabular-nums">
                     <span>{msg.timestamp}</span>
                     {msg.modelUsed && (
                       <span
@@ -273,10 +210,11 @@ export const ChatCopilot: React.FC<ChatCopilotProps> = ({
                             : 'text-[#121417] dark:text-[#F3EFEA] font-semibold'
                         }
                       >
-                        · {msg.modelUsed}
+                        &middot; {msg.modelUsed}
                       </span>
                     )}
-                    {msg.latencyMs && <span>· {msg.latencyMs}ms</span>}
+                    {msg.latencyMs !== undefined && <span>&middot; {msg.latencyMs}ms</span>}
+                    {msg.tokens?.total !== undefined && <span>&middot; {msg.tokens.total} tok</span>}
                   </div>
 
                   {msg.role === 'assistant' && (
@@ -289,9 +227,9 @@ export const ChatCopilot: React.FC<ChatCopilotProps> = ({
                         className="icon-crossfade inline-flex"
                       >
                         {copiedId === msg.id ? (
-                          <Check className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28]" />
+                          <Check className="w-3 h-3 text-[#E84D1C] dark:text-[#FF5C28]" />
                         ) : (
-                          <Copy className="w-3.5 h-3.5" />
+                          <Copy className="w-3 h-3" />
                         )}
                       </span>
                       <span>{copiedId === msg.id ? 'Copied' : 'Copy'}</span>
@@ -301,20 +239,20 @@ export const ChatCopilot: React.FC<ChatCopilotProps> = ({
               </div>
 
               {msg.role === 'user' && (
-                <div className="w-9 h-9 rounded-xl surface-concrete border editorial-hairline text-[#121417] dark:text-[#F3EFEA] flex items-center justify-center shrink-0 mt-0.5">
-                  <User className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
+                <div className="w-8 h-8 rounded-lg surface-concrete border editorial-hairline text-[#121417] dark:text-[#F3EFEA] flex items-center justify-center shrink-0 mt-0.5">
+                  <User className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28]" />
                 </div>
               )}
             </div>
           ))}
 
           {isLoading && (
-            <div className="flex gap-3.5 items-center text-[13px] text-[#585B60] dark:text-[#989690] font-mono">
-              <div className="w-9 h-9 rounded-xl bg-[#121417] dark:bg-[#F3EFEA] text-[#E84D1C] dark:text-[#FF5C28] flex items-center justify-center shrink-0">
-                <Loader2 className="w-4 h-4 animate-spin" />
+            <div className="flex gap-2.5 items-center text-[12px] text-[#585B60] dark:text-[#989690] font-mono">
+              <div className="w-8 h-8 rounded-lg bg-[#121417] dark:bg-[#F3EFEA] text-[#E84D1C] dark:text-[#FF5C28] flex items-center justify-center shrink-0">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
               </div>
-              <div className="flex items-center gap-2 px-4 py-3 rounded-2xl surface-concrete border editorial-hairline">
-                <span>Copilot is formulating routing architecture via Groq LPUs...</span>
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl surface-concrete border editorial-hairline">
+                <span>Generating response...</span>
               </div>
             </div>
           )}
@@ -322,23 +260,23 @@ export const ChatCopilot: React.FC<ChatCopilotProps> = ({
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Suggested Inquiries & Concrete Input Dock */}
-        <div className="surface-concrete rounded-[28px] border editorial-hairline p-5 sm:p-6 space-y-4">
-          <div className="typo-label">Suggested Inquiries</div>
-          <div className="flex items-center gap-x-6 gap-y-2.5 flex-wrap pb-2 border-b editorial-hairline">
+        {/* Suggested Inquiries & Compact Input Dock */}
+        <div className="surface-concrete rounded-[18px] border editorial-hairline p-4 space-y-2.5">
+          <div className="flex items-center gap-x-4 gap-y-1.5 flex-wrap pb-2 border-b editorial-hairline">
+            <span className="typo-label shrink-0">Quick:</span>
             {SUGGESTED_QUERIES.map((q, idx) => (
               <button
                 key={idx}
                 onClick={() => handleSend(q)}
                 disabled={isLoading}
-                className="tag-transparent text-left text-xs font-mono underline underline-offset-4 text-[#585B60] dark:text-[#989690] hover:text-[#E84D1C] dark:hover:text-[#FF5C28] transition-colors cursor-pointer disabled:opacity-50 tactile-press"
+                className="tag-transparent text-left text-[11px] font-mono underline underline-offset-4 text-[#585B60] dark:text-[#989690] hover:text-[#E84D1C] dark:hover:text-[#FF5C28] transition-colors cursor-pointer disabled:opacity-50 tactile-press"
               >
                 {q}
               </button>
             ))}
           </div>
 
-          <div className="flex items-center gap-3 pt-1 flex-col sm:flex-row glisse-shell">
+          <div className="flex items-center gap-2.5 flex-col sm:flex-row glisse-shell">
             <textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -349,8 +287,8 @@ export const ChatCopilot: React.FC<ChatCopilotProps> = ({
                 }
               }}
               rows={2}
-              placeholder="Ask how to optimize your prompt pipeline, configure cost thresholds, or architect sub-task decomposition..."
-              className="w-full sm:flex-1 panel-input rounded-2xl p-3.5 text-sm font-sans focus:outline-none focus:border-[#E84D1C] dark:focus:border-[#FF5C28] resize-none leading-relaxed"
+              placeholder="Ask about prompt splitting, routing thresholds, or zero-egress compliance..."
+              className="w-full sm:flex-1 panel-input rounded-xl p-2.5 text-[13px] font-sans focus:outline-none focus:border-[#E84D1C] dark:focus:border-[#FF5C28] resize-none leading-snug"
             />
 
             <GlisseButton
@@ -360,18 +298,16 @@ export const ChatCopilot: React.FC<ChatCopilotProps> = ({
               onClick={() => handleSend()}
               disabled={isLoading || !input.trim()}
               loading={isLoading}
-              className="w-full sm:w-auto !px-6 !py-3.5 !min-h-[46px] !h-auto !text-[13px] !font-semibold !text-white cursor-pointer shrink-0 tactile-press"
+              className="w-full sm:w-auto !px-5 !py-2.5 !min-h-[40px] !h-auto !text-[12px] !font-semibold !text-white cursor-pointer shrink-0 tactile-press"
             >
               <span className="flex items-center justify-center gap-1.5">
-                {!isLoading && <Send className="w-4 h-4" />}
+                {!isLoading && <Send className="w-3.5 h-3.5" />}
                 <span>Send</span>
               </span>
             </GlisseButton>
           </div>
         </div>
       </div>
-
-      {onNavigate && <BottomNextStep currentTab="chat" onNavigate={onNavigate} />}
     </div>
   );
 };

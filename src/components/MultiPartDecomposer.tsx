@@ -11,7 +11,6 @@ import { ModelSpec, RoutingPolicyConfig, SubTask } from '../types/router';
 import { decomposePrompt } from '../lib/classifier';
 import { formatUsd } from '../lib/pricing';
 import { ActiveTab } from './Header';
-import { TopPanelBar, BottomNextStep } from './PanelNavigation';
 import { LayeredRevealCurtain } from './LayeredRevealCurtain';
 import { UserSession } from './LoginPage';
 import { authFetch } from '../lib/firebase';
@@ -110,268 +109,213 @@ export const MultiPartDecomposer: React.FC<MultiPartDecomposerProps> = ({
       : 0;
 
   return (
-    <div className="space-y-8">
-      {onNavigate && <TopPanelBar currentTab="decomposer" onNavigate={onNavigate} />}
-
-      <LayeredRevealCurtain className="space-y-8">
-        {/* Editorial Header */}
+    <div className="space-y-5">
+      <LayeredRevealCurtain className="space-y-5">
+        {/* Unified Stage Toolbar */}
         <div
           data-curtain-item
-          className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b editorial-hairline"
+          className="pb-3.5 border-b editorial-hairline flex flex-wrap items-center justify-between gap-3"
         >
-          <div className="space-y-2.5 max-w-2xl">
-            <div className="typo-overline">
-              03 / Parallel Query Splitter · {subTasks.length} Dispatched Nodes
-            </div>
-            <h1 className="typo-h1">Multi-Part Request Decomposition & Synthesis</h1>
-            <p className="typo-lead">
-              Partitions compound queries into discrete sub-tasks, routes each lane to the lightest capable tier, and synthesizes one unified answer.
-            </p>
+          <div className="flex items-center gap-3 flex-wrap text-xs font-mono">
+            <span className="flex items-center gap-2 font-semibold text-[#121417] dark:text-[#F3EFEA]">
+              <GitBranch className="w-4 h-4 text-[#E84D1C]" />
+              <span>{subTasks.length} Dispatched Nodes</span>
+            </span>
+            <span className="text-[#585B60] dark:text-[#989690]">·</span>
+            <span className="text-[#585B60] dark:text-[#989690] tabular-nums">
+              Baseline <span className="line-through">{formatUsd(totalFlagshipCost)}</span> →{' '}
+              <strong className="text-[#E84D1C]">{formatUsd(totalDecomposedCost)}</strong>
+            </span>
+            <span className="text-[#E84D1C] font-bold tabular-nums">
+              ({overallSavingsPercent}% Net Savings)
+            </span>
           </div>
 
-          <div className="flex items-center gap-3 glisse-shell shrink-0">
+          <div className="flex items-center gap-3 flex-wrap glisse-shell shrink-0">
+            <button
+              type="button"
+              onClick={() => handleDecompose()}
+              className="tag-transparent text-xs font-mono text-[#585B60] dark:text-[#989690] hover:text-[#E84D1C] cursor-pointer"
+            >
+              Re-Decompose
+            </button>
             <GlisseButton
               variant="filled"
-              size="md"
+              size="sm"
               tint="#E84D1C"
               loading={isProcessing}
               onClick={handleRunPipeline}
-              className={`tactile-press group !min-h-[44px] !px-6 !py-2.5 !h-auto !text-[13px] !font-semibold !text-white cursor-pointer ${
+              className={`tactile-press group !min-h-[36px] !px-4 !py-1.5 !h-auto !text-xs !font-semibold !text-white cursor-pointer ${
                 runPulse ? 'pulse-confirm' : ''
               }`}
             >
-              <span className="flex items-center gap-2">
-                <Zap className="w-3.5 h-3.5 fill-current transition-transform duration-150 group-hover:scale-110" />
-                <span>{isProcessing ? 'Dispatching Sub-Tasks...' : 'Execute Split & Merge Pipeline'}</span>
+              <span className="flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 fill-current" />
+                <span>{isProcessing ? 'Dispatching...' : 'Execute Split & Merge'}</span>
               </span>
             </GlisseButton>
           </div>
         </div>
-
-        {needsAuth && (
-          <div className="p-4 rounded-2xl surface-concrete border border-[#E84D1C]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-[13px]">
-              <Lock className="w-4 h-4 text-[#E84D1C] shrink-0" />
-              <span className="text-[#121417] dark:text-[#F3EFEA]">
-                Sign in with Google to execute parallel model nodes and synthesize responses.
-              </span>
-            </div>
-            {onSignIn && (
-              <button
-                type="button"
-                onClick={() => onSignIn()}
-                className="px-4 py-2 rounded-xl bg-[#E84D1C] text-white text-xs font-semibold cursor-pointer shrink-0"
-              >
-                Sign in with Google
-              </button>
-            )}
-          </div>
-        )}
-
-        {execError && (
-          <div className="p-3 rounded-xl bg-[#E84D1C]/10 border border-[#E84D1C]/35 text-[13px] text-[#E84D1C]">
-            {execError}
-          </div>
-        )}
-
-        {/* Architectural DAG Parallel Split Stage */}
-        <div
-          data-curtain-item
-          className="surface-concrete rounded-[28px] border editorial-hairline p-6 sm:p-8 space-y-5"
-        >
-          <div className="flex items-center justify-between text-xs font-mono text-[#585B60] dark:text-[#989690] flex-wrap gap-2 pb-3 border-b editorial-hairline">
-            <span className="flex items-center gap-2 font-semibold text-[#121417] dark:text-[#F3EFEA]">
-              <GitBranch className="w-4 h-4 text-[#E84D1C] shrink-0" />
-              <span>Directed Acyclic Graph (DAG) Split Topology</span>
-            </span>
-            <span className="tag-transparent text-[#E84D1C] font-bold shrink-0">
-              Composite Net Reduction: ~{overallSavingsPercent}%
-            </span>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 py-2">
-            <div className="px-5 py-3.5 rounded-2xl obsidian-stage text-center font-mono shrink-0 w-full sm:w-auto">
-              <div className="text-[11px] uppercase tracking-wider text-[#989690]">Incoming</div>
-              <div className="font-bold text-sm text-white">Prompt</div>
-            </div>
-
-            <div className="flex-1 px-1 sm:px-4 w-full space-y-3">
-              <div className="flex items-center justify-between text-xs font-mono border-b border-dashed editorial-hairline pb-2 gap-2">
-                <span className="text-[#585B60] dark:text-[#989690] truncate">
-                  Part 1 (Deterministic Parse)
-                </span>
-                <span className="text-[#121417] dark:text-[#F3EFEA] font-semibold shrink-0">
-                  → Edge Llama 3.2 ($0.00)
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-xs font-mono border-b border-dashed editorial-hairline pb-2 gap-2">
-                <span className="text-[#585B60] dark:text-[#989690] truncate">
-                  Part 2 (Code / Schema)
-                </span>
-                <span className="text-[#121417] dark:text-[#F3EFEA] font-semibold shrink-0">
-                  → Flash-Lite ($0.075)
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-xs font-mono gap-2">
-                <span className="text-[#585B60] dark:text-[#989690] truncate">
-                  Part 3 (Deductive Reason)
-                </span>
-                <span className="text-[#E84D1C] font-bold shrink-0">→ Pro Flagship ($1.25)</span>
-              </div>
-            </div>
-
-            <div className="px-5 py-3.5 rounded-2xl bg-[#E84D1C] text-white text-center font-mono shrink-0 w-full sm:w-auto">
-              <div className="text-[11px] uppercase tracking-wider opacity-90">Synthesized</div>
-              <div className="font-bold text-sm">Output</div>
-            </div>
-          </div>
-
-          <div className="pt-3 border-t editorial-hairline flex items-center gap-5 flex-wrap text-xs">
-            <span className="typo-label">Scenarios:</span>
-            {MULTI_PART_PRESETS.map((preset, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => {
-                  setPrompt(preset.prompt);
-                  handleDecompose(preset.prompt);
-                }}
-                className={`tag-transparent underline underline-offset-4 transition-colors font-mono text-[13px] cursor-pointer ${
-                  prompt === preset.prompt
-                    ? 'text-[#E84D1C] font-semibold'
-                    : 'text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA]'
-                }`}
-              >
-                {preset.name}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Unboxed Composite Input Section */}
-        <div data-curtain-item className="space-y-3">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <label className="typo-label">Composite Multi-Part Prompt</label>
-            <button
-              type="button"
-              onClick={() => handleDecompose()}
-              className="tag-transparent text-xs text-[#E84D1C] hover:underline font-mono font-semibold cursor-pointer"
-            >
-              Re-Decompose Parts →
-            </button>
-          </div>
-
-          <textarea
-            value={prompt}
-            onChange={(e) => {
-              setPrompt(e.target.value);
-              handleDecompose(e.target.value);
-            }}
-            rows={5}
-            className="w-full panel-input rounded-2xl p-4 text-[13px] sm:text-sm font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#E84D1C]"
-          />
-        </div>
-
-        {/* Sub-Task Routing Matrix — Flat Hairline Columns */}
-        <div data-curtain-item className="space-y-5 pt-2 border-t editorial-hairline">
-          <div className="flex items-center justify-between flex-wrap gap-3 pt-4">
-            <div className="typo-label flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-[#E84D1C]" />
-              <span>Sub-Task Routing Matrix ({subTasks.length} Dispatched Nodes)</span>
-            </div>
-
-            <div className="flex items-center gap-5 text-[13px] font-mono flex-wrap">
-              <span className="text-[#585B60] dark:text-[#989690]">
-                Baseline: <span className="line-through">{formatUsd(totalFlagshipCost)}</span>
-              </span>
-              <span className="tag-transparent text-[#E84D1C] font-bold">
-                Decomposed: {formatUsd(totalDecomposedCost)} ({overallSavingsPercent}% Saved)
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 border-y editorial-hairline divide-y md:divide-y-0 md:divide-x editorial-hairline">
-            {subTasks.map((task, idx) => (
-              <div
-                key={task.id}
-                className="py-6 md:px-6 first:md:pl-0 last:md:pr-0 flex flex-col justify-between space-y-5"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="tag-transparent text-xs font-mono font-semibold text-[#E84D1C]">
-                      0{idx + 1} / Node
-                    </span>
-                    <span className="tag-transparent text-xs font-mono text-[#585B60] dark:text-[#989690]">
-                      {task.recommendedModelTier === 'local'
-                        ? 'Local Edge ($0)'
-                        : task.recommendedModelTier.replace('_', ' ')}
-                    </span>
-                  </div>
-
-                  <h3 className="typo-h2">{task.title}</h3>
-
-                  <div className="pt-2 border-t editorial-hairline text-[#585B60] dark:text-[#D6D2CC] font-mono text-xs leading-relaxed max-h-28 overflow-y-auto">
-                    {task.prompt}
-                  </div>
-                </div>
-
-                <div className="space-y-2 pt-3 border-t editorial-hairline text-xs font-mono">
-                  <div className="flex justify-between items-center gap-2">
-                    <span className="text-[#585B60] dark:text-[#989690] shrink-0">Model</span>
-                    <span className="text-[#121417] dark:text-[#F3EFEA] font-bold truncate">
-                      {task.recommendedModelId}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center gap-2">
-                    <span className="text-[#585B60] dark:text-[#989690] shrink-0">Complexity</span>
-                    <span className="text-[#121417] dark:text-[#F3EFEA] font-bold tabular-nums">
-                      {task.complexityScore} / 100
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center gap-2">
-                    <span className="text-[#585B60] dark:text-[#989690] shrink-0">Savings</span>
-                    <span className="text-[#E84D1C] font-bold tabular-nums">
-                      {task.estimatedSavingsPercent}% vs {formatUsd(task.flagshipCost)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
       </LayeredRevealCurtain>
 
-      {/* Merged Synthesis Output — Obsidian Focal Stage */}
-      {executionResult && (
-        <div className="obsidian-stage follow-through rounded-[28px] p-7 sm:p-8 space-y-5">
-          <div className="flex items-center justify-between pb-4 border-b border-white/10 flex-wrap gap-3">
-            <div className="flex items-center gap-2">
-              <GitMerge className="w-4 h-4 text-[#FF5C28]" />
-              <h3 className="text-lg font-bold text-white font-display">
-                Merged & Synthesized Multi-Model Output
-              </h3>
-            </div>
-
-            <div className="flex items-center gap-5 text-[13px] font-mono text-[#D6D2CC] flex-wrap">
-              <span>
-                Latency: <strong className="text-white">{executionResult.totalLatencyMs}ms</strong>
-              </span>
-              <span>
-                Cost: <strong className="text-white">{formatUsd(executionResult.totalCost)}</strong>
-              </span>
-              <span className="tag-transparent text-[#FF5C28] font-bold shrink-0">
-                {executionResult.costReductionPercent}% Net Savings
-              </span>
-            </div>
+      {needsAuth && (
+        <div className="p-3 rounded-xl bg-[#E84D1C]/10 border border-[#E84D1C]/35 flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2">
+            <Lock className="w-3.5 h-3.5 text-[#E84D1C] shrink-0" />
+            <span className="text-[#121417] dark:text-[#F3EFEA]">
+              Sign in with Google to run parallel model nodes.
+            </span>
           </div>
-
-          <div className="font-mono text-[13px] text-[#F3EFEA] leading-relaxed whitespace-pre-wrap break-words max-h-96 overflow-y-auto">
-            {executionResult.finalOutput}
-          </div>
+          {onSignIn && (
+            <button
+              type="button"
+              onClick={() => onSignIn()}
+              className="px-3 py-1 rounded-lg bg-[#E84D1C] text-white text-xs font-semibold cursor-pointer shrink-0"
+            >
+              Sign in
+            </button>
+          )}
         </div>
       )}
 
-      {onNavigate && <BottomNextStep currentTab="decomposer" onNavigate={onNavigate} />}
+      {execError && (
+        <div className="p-3 rounded-xl bg-[#E84D1C]/10 border border-[#E84D1C]/35 text-xs text-[#E84D1C]">
+          {execError}
+        </div>
+      )}
+
+      {/* Single-Stage 12-Col Split: Composer & Dispatched Nodes (Left) | DAG & Output Stage (Right) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Left: Composite Prompt + Presets + Sub-Task Breakdown */}
+        <div className="lg:col-span-6 surface-concrete rounded-2xl border editorial-hairline p-5 flex flex-col justify-between space-y-4">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <label className="typo-label">Composite Multi-Part Prompt</label>
+              <div className="flex items-center gap-3 flex-wrap">
+                {MULTI_PART_PRESETS.map((preset, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setPrompt(preset.prompt);
+                      handleDecompose(preset.prompt);
+                    }}
+                    className={`tag-transparent underline underline-offset-4 transition-colors font-mono text-[11px] cursor-pointer ${
+                      prompt === preset.prompt
+                        ? 'text-[#E84D1C] font-semibold'
+                        : 'text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA]'
+                    }`}
+                  >
+                    Preset {idx + 1}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <textarea
+              value={prompt}
+              onChange={(e) => {
+                setPrompt(e.target.value);
+                handleDecompose(e.target.value);
+              }}
+              rows={5}
+              className="w-full panel-input rounded-xl p-3.5 text-xs font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#E84D1C]"
+            />
+          </div>
+
+          <div className="space-y-2.5 pt-3 border-t editorial-hairline">
+            <div className="typo-label flex items-center gap-1.5">
+              <Cpu className="w-3.5 h-3.5 text-[#E84D1C]" />
+              <span>Decomposed Sub-Tasks ({subTasks.length})</span>
+            </div>
+
+            <div className="divide-y editorial-hairline border-t editorial-hairline">
+              {subTasks.map((task, idx) => (
+                <div key={task.id} className="py-2.5 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-display font-bold text-[#121417] dark:text-[#F3EFEA]">
+                      0{idx + 1}. {task.title}
+                    </span>
+                    <span className="font-mono text-[11px] text-[#E84D1C] font-bold tabular-nums shrink-0">
+                      {task.recommendedModelId} · {formatUsd(task.estimatedCost)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#585B60] dark:text-[#989690] line-clamp-2 font-mono leading-snug">
+                    {task.prompt}
+                  </p>
+                  <div className="text-[11px] font-mono text-[#585B60] dark:text-[#989690] tabular-nums">
+                    Score {task.complexityScore}/100 · {task.recommendedModelTier.replace('_', ' ')} ·{' '}
+                    {task.estimatedSavingsPercent}% saved
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Live DAG Topology & Synthesized Output */}
+        <div className="lg:col-span-6 flex">
+          <div className="obsidian-stage rounded-2xl p-6 w-full flex flex-col justify-between space-y-5">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between pb-2.5 border-b border-white/10 flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <GitMerge className="w-4 h-4 text-[#FF5C28]" />
+                  <h3 className="text-sm font-bold text-white font-display">
+                    {executionResult
+                      ? 'Merged & Synthesized Multi-Model Output'
+                      : 'Parallel Dispatch Topology'}
+                  </h3>
+                </div>
+                {executionResult && (
+                  <div className="flex items-center gap-3 text-xs font-mono text-[#D6D2CC]">
+                    <span>{executionResult.totalLatencyMs}ms</span>
+                    <span className="text-[#FF5C28] font-bold">
+                      {executionResult.costReductionPercent}% Saved
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Compact Visual Pipeline Header */}
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono bg-white/[0.04] border border-white/10 rounded-xl px-3.5 py-2.5">
+                <span className="text-[#D6D2CC]">Composite Input</span>
+                <span className="text-[#FF5C28]">→ {subTasks.length} Parallel Nodes →</span>
+                <span className="text-white font-semibold">Synthesized Result</span>
+              </div>
+            </div>
+
+            {executionResult ? (
+              <div className="flex-1 font-mono text-[13px] text-[#F3EFEA] leading-relaxed whitespace-pre-wrap break-words overflow-y-auto max-h-[420px]">
+                {executionResult.finalOutput}
+              </div>
+            ) : (
+              <div className="flex-1 flex flex-col justify-center space-y-3 py-4">
+                {subTasks.map((task, idx) => (
+                  <div
+                    key={task.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/[0.04] border border-white/10 text-xs font-mono"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-white font-semibold truncate">
+                        Node 0{idx + 1}: {task.title}
+                      </div>
+                      <div className="text-[11px] text-[#989690]">
+                        Complexity {task.complexityScore}/100
+                      </div>
+                    </div>
+                    <span className="text-[#FF5C28] font-bold shrink-0">
+                      {task.recommendedModelId}
+                    </span>
+                  </div>
+                ))}
+                <p className="text-xs text-[#989690] text-center pt-2">
+                  Click Execute Split &amp; Merge above to run all {subTasks.length} model streams concurrently.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 };

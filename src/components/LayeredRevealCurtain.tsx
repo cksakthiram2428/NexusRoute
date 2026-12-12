@@ -43,17 +43,31 @@ export const LayeredRevealCurtain: React.FC<LayeredRevealCurtainProps> = ({
         ? rawTargets
         : (Array.from(root.children) as HTMLElement[]);
 
-    if (targets.length === 0) return;
+    // Collect every text and tag element for layered line-mask reveal
+    const textAndTagElements = Array.from(
+      root.querySelectorAll<HTMLElement>(
+        'h2, h3, p, .tag-transparent, [data-reveal-line]'
+      )
+    );
+    const ruleElements = Array.from(
+      root.querySelectorAll<HTMLElement>('[data-reveal-rule]')
+    );
+
+    if (targets.length === 0 && textAndTagElements.length === 0) return;
 
     // Sort sequentially by actual vertical position in the viewport
-    const sortedTargets = [...targets].sort((a, b) => {
-      const rectA = a.getBoundingClientRect();
-      const rectB = b.getBoundingClientRect();
-      if (Math.abs(rectA.top - rectB.top) > 12) {
-        return rectA.top - rectB.top;
-      }
-      return rectA.left - rectB.left;
-    });
+    const sortByViewport = (els: HTMLElement[]) =>
+      [...els].sort((a, b) => {
+        const rectA = a.getBoundingClientRect();
+        const rectB = b.getBoundingClientRect();
+        if (Math.abs(rectA.top - rectB.top) > 12) {
+          return rectA.top - rectB.top;
+        }
+        return rectA.left - rectB.left;
+      });
+
+    const sortedTargets = sortByViewport(targets);
+    const sortedTextLines = sortByViewport(textAndTagElements);
 
     if (prefersReducedMotion) {
       sortedTargets.forEach((el) => {
@@ -61,30 +75,39 @@ export const LayeredRevealCurtain: React.FC<LayeredRevealCurtainProps> = ({
         el.style.transform = 'scale(1)';
         el.style.opacity = '1';
       });
+      sortedTextLines.forEach((el) => {
+        el.style.clipPath = 'inset(0% 0% 0% 0%)';
+        el.style.transform = 'none';
+        el.style.opacity = '1';
+      });
+      ruleElements.forEach((el) => {
+        el.style.transform = 'scaleX(1)';
+        el.style.opacity = '1';
+      });
       return;
     }
 
     const ctx = gsap.context(() => {
-      // Dynamically inject CSS clip-path & scale baseline transitions onto child components
+      // 1. Curtain block transitions
       sortedTargets.forEach((el, idx) => {
         el.classList.add('staggered-reveal-segment');
         el.style.willChange = 'clip-path, transform, opacity, filter';
 
         const fromVars: gsap.TweenVars = {
           opacity: 0,
-          y: 26,
+          y: 24,
         };
 
         const toVars: gsap.TweenVars = {
           opacity: 1,
           y: 0,
-          duration: 0.85,
-          delay: Math.min(idx * staggerStep, 0.36),
+          duration: 0.82,
+          delay: Math.min(idx * staggerStep, 0.34),
           ease: 'power3.out',
-          clearProps: 'willChange',
+          clearProps: 'willChange,transform,clipPath',
           scrollTrigger: {
             trigger: el,
-            start: 'top 90%',
+            start: 'top 92%',
             once: true,
           },
         };
@@ -95,16 +118,67 @@ export const LayeredRevealCurtain: React.FC<LayeredRevealCurtainProps> = ({
         }
 
         if (variant === 'scale' || variant === 'hybrid') {
-          fromVars.scale = 0.965;
+          fromVars.scale = 0.97;
           toVars.scale = 1;
         }
 
         if (lightUpAccent) {
-          fromVars.filter = 'brightness(0.92)';
+          fromVars.filter = 'brightness(0.94)';
           toVars.filter = 'brightness(1)';
         }
 
         gsap.fromTo(el, fromVars, toVars);
+      });
+
+      // 2. Layered reveal line-mask transition on every text and tag element
+      sortedTextLines.forEach((el, idx) => {
+        el.style.willChange = 'clip-path, transform, opacity';
+        gsap.fromTo(
+          el,
+          {
+            opacity: 0,
+            y: 14,
+            clipPath: 'inset(0% 0% 100% 0%)',
+          },
+          {
+            opacity: 1,
+            y: 0,
+            clipPath: 'inset(0% 0% 0% 0%)',
+            duration: 0.72,
+            delay: Math.min((idx % 6) * 0.045, 0.24),
+            ease: 'power3.out',
+            clearProps: 'willChange,transform,clipPath',
+            scrollTrigger: {
+              trigger: el,
+              start: 'top 94%',
+              once: true,
+            },
+          }
+        );
+      });
+
+      // 3. Expanding reveal rule line beneath centered section headers
+      ruleElements.forEach((el) => {
+        gsap.fromTo(
+          el,
+          {
+            opacity: 0,
+            scaleX: 0,
+          },
+          {
+            opacity: 1,
+            scaleX: 1,
+            duration: 0.68,
+            delay: 0.12,
+            ease: 'power3.out',
+            clearProps: 'transform',
+            scrollTrigger: {
+              trigger: el,
+              start: 'top 94%',
+              once: true,
+            },
+          }
+        );
       });
     }, root);
 

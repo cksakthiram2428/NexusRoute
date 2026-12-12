@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { SegmentedControl as GlisseSegmented } from 'glisse';
 import { ActiveTab } from './Header';
-import { TopPanelBar, BottomNextStep } from './PanelNavigation';
 import { LayeredRevealCurtain } from './LayeredRevealCurtain';
 import { WorkspaceAuthGate } from './WorkspaceAuthGate';
 import { StudioFileUpload } from './StudioFileUpload';
@@ -177,51 +176,40 @@ export const DocumentAgentStudio: React.FC<DocumentAgentStudioProps> = ({
   const piiLockedCount = documents.filter((d) => d.localLock).length;
 
   return (
-    <div className="space-y-8">
-      <TopPanelBar currentTab="studio" onNavigate={onNavigate} />
-
-      <LayeredRevealCurtain className="space-y-8">
-        {/* Studio Editorial Header & Mode Switcher */}
+    <div className="space-y-4">
+      <LayeredRevealCurtain className="space-y-4">
+        {/* Compact Vault Toolbar & Mode Switcher */}
         <div
           data-curtain-item
-          className="pb-6 border-b editorial-hairline flex flex-col lg:flex-row lg:items-end justify-between gap-6"
+          className="pb-3.5 border-b editorial-hairline flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
-          <div className="space-y-2.5 max-w-2xl">
-            <div className="typo-overline flex items-center gap-2">
-              <Database className="w-3.5 h-3.5" />
-              <span>07 / Encrypted Document Vault</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{documents.length} Indexed</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{piiLockedCount} PII Protected</span>
-            </div>
-            <h1 className="typo-h1">Document &amp; Agent Studio</h1>
-            <p className="typo-lead">
-              Upload real spreadsheets or policy PDFs/DOCX files for zero-cost pre-compute analytics, privacy-enforced RAG retrieval, and governed 3-stage multi-agent execution.
-            </p>
+          <div className="typo-overline flex items-center gap-2">
+            <Database className="w-3.5 h-3.5" />
+            <span className="tabular-nums">{documents.length} Indexed</span>
+            <span aria-hidden="true">&middot;</span>
+            <span className="tabular-nums">{piiLockedCount} PII Protected</span>
           </div>
 
-          {/* Workspace Mode Segmented Control */}
-          <div className="glisse-shell self-start lg:self-auto shrink-0 max-w-full overflow-x-auto">
+          <div className="glisse-shell self-start sm:self-auto shrink-0 max-w-full overflow-x-auto">
             <GlisseSegmented
               value={activeMode}
               onValueChange={(val) => setActiveMode(val as StudioMode)}
               items={[
                 { value: 'spreadsheet', label: 'Spreadsheet Analytics' },
                 { value: 'rag', label: 'Document RAG' },
-                { value: 'agents', label: '3-Stage Agent Pipeline' },
+                { value: 'agents', label: '3-Stage Agents' },
               ]}
             />
           </div>
         </div>
 
-        {/* Main Two-Column Workspace: Concrete Vault Rail + Unboxed Fluid Canvas */}
-        <div data-curtain-item className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Main Two-Column Workspace */}
+        <div data-curtain-item className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left Document Vault Rail */}
-          <aside className="lg:col-span-3 surface-concrete rounded-[24px] border editorial-hairline p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b editorial-hairline">
-              <h2 className="font-display text-base font-bold text-[#121417] dark:text-[#F3EFEA] flex items-center gap-1.5">
-                <FolderOpen className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
+          <aside className="lg:col-span-3 surface-concrete rounded-[18px] border editorial-hairline p-4 space-y-3">
+            <div className="flex items-center justify-between pb-2.5 border-b editorial-hairline">
+              <h2 className="font-display text-sm font-bold text-[#121417] dark:text-[#F3EFEA] flex items-center gap-1.5">
+                <FolderOpen className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28]" />
                 <span>Document Vault</span>
               </h2>
               <button
@@ -237,13 +225,12 @@ export const DocumentAgentStudio: React.FC<DocumentAgentStudioProps> = ({
             <StudioFileUpload onUploadComplete={handleUploadComplete} />
 
             {uploadError && (
-              <div className="p-3 rounded-xl bg-[#E84D1C]/10 border border-[#E84D1C]/35 text-xs text-[#B91C1C] dark:text-[#FF8A65] flex items-start gap-2 font-sans">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#E84D1C] dark:text-[#FF5C28]" />
+              <div className="p-2.5 rounded-xl bg-[#E84D1C]/10 border border-[#E84D1C]/35 text-[11px] text-[#B91C1C] dark:text-[#FF8A65] flex items-start gap-1.5 font-sans">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#E84D1C] dark:text-[#FF5C28]" />
                 <span>{uploadError}</span>
               </div>
             )}
 
-            {/* Filter Bar */}
             <div className="glisse-shell">
               <GlisseSegmented
                 value={vaultFilter}
@@ -257,21 +244,13 @@ export const DocumentAgentStudio: React.FC<DocumentAgentStudioProps> = ({
               />
             </div>
 
-            {/* Vault Items — Single-Elevation Hairline Rows */}
-            <div className="divide-y editorial-hairline max-h-[420px] overflow-y-auto border-t editorial-hairline">
+            <div className="divide-y editorial-hairline border-t editorial-hairline">
               {isLoadingDocs ? (
-                <div className="space-y-2 py-4">
-                  {[1, 2].map((i) => (
-                    <div
-                      key={i}
-                      className="h-11 flex items-center px-2 text-xs font-mono text-[#585B60] dark:text-[#989690]"
-                    >
-                      Loading vault record...
-                    </div>
-                  ))}
+                <div className="py-3 px-2 text-xs font-mono text-[#585B60] dark:text-[#989690]">
+                  Loading vault...
                 </div>
               ) : filteredDocs.length === 0 ? (
-                <div className="py-8 text-center text-[13px] font-mono text-[#585B60] dark:text-[#989690]">
+                <div className="py-5 text-center text-[12px] font-mono text-[#585B60] dark:text-[#989690]">
                   No files match this filter.
                 </div>
               ) : (
@@ -281,32 +260,32 @@ export const DocumentAgentStudio: React.FC<DocumentAgentStudioProps> = ({
                     <div
                       key={doc.id}
                       onClick={() => handleSelectDoc(doc)}
-                      className={`tactile-press py-3 px-3 rounded-xl transition-colors cursor-pointer group ${
+                      className={`tactile-press py-2 px-2 rounded-lg transition-colors cursor-pointer group ${
                         isSelected
                           ? 'bg-[#121417]/[0.06] dark:bg-[#F3EFEA]/[0.08]'
                           : 'hover:bg-[#121417]/[0.03] dark:hover:bg-[#F3EFEA]/[0.04]'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2.5 min-w-0">
+                        <div className="flex items-start gap-2 min-w-0">
                           {doc.sheetSummary ? (
-                            <FileSpreadsheet className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28] shrink-0 mt-0.5" />
+                            <FileSpreadsheet className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28] shrink-0 mt-0.5" />
                           ) : (
-                            <FileText className="w-4 h-4 text-[#121417] dark:text-[#F3EFEA] shrink-0 mt-0.5" />
+                            <FileText className="w-3.5 h-3.5 text-[#121417] dark:text-[#F3EFEA] shrink-0 mt-0.5" />
                           )}
                           <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-[#121417] dark:text-[#F3EFEA] truncate font-sans">
+                            <div className="text-[12px] font-semibold text-[#121417] dark:text-[#F3EFEA] truncate font-sans">
                               {doc.name}
                             </div>
-                            <div className="text-[11px] text-[#585B60] dark:text-[#989690] flex items-center gap-1.5 flex-wrap tabular-nums mt-0.5 font-mono">
+                            <div className="text-[10px] text-[#585B60] dark:text-[#989690] flex items-center gap-1 flex-wrap tabular-nums font-mono">
                               <span className="uppercase">{doc.fileType}</span>
-                              <span>·</span>
+                              <span>&middot;</span>
                               <span>
                                 {doc.sheetSummary
                                   ? `${doc.pageOrRowCount} rows`
                                   : `${doc.chunkCount} chunks`}
                               </span>
-                              <span>·</span>
+                              <span>&middot;</span>
                               <span
                                 className={`tag-transparent inline-flex items-center gap-0.5 ${
                                   doc.localLock
@@ -314,7 +293,7 @@ export const DocumentAgentStudio: React.FC<DocumentAgentStudioProps> = ({
                                     : 'text-[#585B60] dark:text-[#989690]'
                                 }`}
                               >
-                                {doc.localLock && <ShieldCheck className="w-3 h-3 inline" />}
+                                {doc.localLock && <ShieldCheck className="w-2.5 h-2.5 inline" />}
                                 {doc.localLock ? 'PII' : 'Public'}
                               </span>
                             </div>
@@ -325,9 +304,9 @@ export const DocumentAgentStudio: React.FC<DocumentAgentStudioProps> = ({
                           type="button"
                           onClick={(e) => handleDeleteDoc(doc.id, e)}
                           title="Delete file from vault"
-                          className="p-1.5 rounded-md text-[#585B60] dark:text-[#989690] hover:text-[#E84D1C] dark:hover:text-[#FF5C28] opacity-60 group-hover:opacity-100 cursor-pointer shrink-0 transition-opacity"
+                          className="p-1 rounded-md text-[#585B60] dark:text-[#989690] hover:text-[#E84D1C] dark:hover:text-[#FF5C28] opacity-60 group-hover:opacity-100 cursor-pointer shrink-0 transition-opacity"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3 h-3" />
                         </button>
                       </div>
                     </div>
@@ -378,8 +357,6 @@ export const DocumentAgentStudio: React.FC<DocumentAgentStudioProps> = ({
           </section>
         </div>
       </LayeredRevealCurtain>
-
-      <BottomNextStep currentTab="studio" onNavigate={onNavigate} />
     </div>
   );
 };

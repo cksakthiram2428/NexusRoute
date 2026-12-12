@@ -208,14 +208,14 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
   const rules = [...(policy.customRules || [])].sort((a, b) => a.priority - b.priority);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       {/* Custom Deterministic Routing Rules Section */}
-      <div className="space-y-5">
-        <div className="flex items-center justify-between flex-wrap gap-3 pb-4 border-b editorial-hairline">
-          <div className="space-y-1">
-            <h3 className="typo-h2">Administrator Conditional Routing Rules</h3>
-            <p className="typo-body text-[13px] text-[#585B60] dark:text-[#989690]">
-              Evaluated in strict priority order before numeric complexity cutoffs. Every matched rule writes its rationale into the request audit log.
+      <div className="space-y-3">
+        <div className="flex items-center justify-between flex-wrap gap-2 pb-2.5 border-b editorial-hairline">
+          <div>
+            <h3 className="typo-h2">Conditional Routing Rules</h3>
+            <p className="typo-body text-[12px] text-[#585B60] dark:text-[#989690]">
+              Evaluated in priority order before numeric thresholds.
             </p>
           </div>
 
@@ -228,11 +228,11 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                 setNewPriority(rules.length + 1);
                 setShowNewForm((prev) => !prev);
               }}
-              className="!px-4 !py-2.5 !min-h-[40px] !h-auto !text-[13px] !font-medium !text-white cursor-pointer"
+              className="!px-3.5 !py-1.5 !min-h-[34px] !h-auto !text-[12px] !font-medium !text-white cursor-pointer"
             >
               <span className="flex items-center gap-1.5">
                 <Plus className="w-3.5 h-3.5" />
-                <span>{showNewForm ? 'Cancel New Rule' : 'Add Routing Rule'}</span>
+                <span>{showNewForm ? 'Cancel' : 'Add Rule'}</span>
               </span>
             </GlisseButton>
           </div>
@@ -242,11 +242,11 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
         {showNewForm && (
           <form
             onSubmit={handleCreateRule}
-            className="p-6 rounded-[24px] surface-concrete border editorial-hairline space-y-4 origin-pop-top"
+            className="p-4 rounded-[18px] surface-concrete border editorial-hairline space-y-3 origin-pop-top"
           >
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <div className="md:col-span-2">
-                <label className="block text-xs font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                <label className="block text-[11px] font-medium text-[#121417] dark:text-[#F3EFEA] mb-1">
                   Rule Name
                 </label>
                 <input
@@ -254,12 +254,12 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="e.g., Force Legal Contracts to Pro"
-                  className="w-full rounded-xl px-3.5 py-2.5 text-[13px] panel-input"
+                  className="w-full rounded-xl px-3 py-2 text-[12px] panel-input"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                <label className="block text-[11px] font-medium text-[#121417] dark:text-[#F3EFEA] mb-1">
                   Priority Order
                 </label>
                 <input
@@ -268,18 +268,18 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                   max={99}
                   value={newPriority}
                   onChange={(e) => setNewPriority(Number(e.target.value))}
-                  className="w-full rounded-xl px-3.5 py-2.5 text-[13px] font-mono panel-input"
+                  className="w-full rounded-xl px-3 py-2 text-[12px] font-mono panel-input"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                <label className="block text-[11px] font-medium text-[#121417] dark:text-[#F3EFEA] mb-1">
                   Target Model
                 </label>
                 <select
                   value={newTargetModelId}
                   onChange={(e) => setNewTargetModelId(e.target.value)}
-                  className="w-full rounded-xl px-3.5 py-2.5 text-[13px] font-mono panel-input"
+                  className="w-full rounded-xl px-3 py-2 text-[12px] font-mono panel-input"
                 >
                   {models.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -290,9 +290,9 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                <label className="block text-[11px] font-medium text-[#121417] dark:text-[#F3EFEA] mb-1">
                   Trigger Condition Type
                 </label>
                 <select
@@ -307,7 +307,7 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                     else if (val === 'pii_detected') setNewConditionValue('ssn,pii,hipaa,gdpr');
                     else setNewConditionValue('');
                   }}
-                  className="w-full rounded-xl px-3.5 py-2.5 text-[13px] panel-input"
+                  className="w-full rounded-xl px-3 py-2 text-[12px] panel-input"
                 >
                   {Object.entries(CONDITION_LABELS).map(([k, label]) => (
                     <option key={k} value={k}>
@@ -318,14 +318,14 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                <label className="block text-[11px] font-medium text-[#121417] dark:text-[#F3EFEA] mb-1">
                   Condition Value
                 </label>
                 {newConditionType === 'category' ? (
                   <select
                     value={newConditionValue}
                     onChange={(e) => setNewConditionValue(e.target.value)}
-                    className="w-full rounded-xl px-3.5 py-2.5 text-[13px] font-mono panel-input"
+                    className="w-full rounded-xl px-3 py-2 text-[12px] font-mono panel-input"
                   >
                     {TASK_CATEGORIES.map((cat) => (
                       <option key={cat} value={cat}>
@@ -345,32 +345,32 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                         ? '^SELECT\\s+.*FROM'
                         : '80'
                     }
-                    className="w-full rounded-xl px-3.5 py-2.5 text-[13px] font-mono panel-input"
+                    className="w-full rounded-xl px-3 py-2 text-[12px] font-mono panel-input"
                   />
                 )}
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
-                Audit Reasoning Description (displayed in request log when triggered)
+              <label className="block text-[11px] font-medium text-[#121417] dark:text-[#F3EFEA] mb-1">
+                Audit Reasoning Description
               </label>
               <input
                 type="text"
                 value={newReasonTemplate}
                 onChange={(e) => setNewReasonTemplate(e.target.value)}
-                placeholder="e.g., Legal & NDA clauses escalated to Frontier reasoning to preserve contractual nuance."
-                className="w-full rounded-xl px-3.5 py-2.5 text-[13px] panel-input"
+                placeholder="e.g., Legal clauses escalated to Frontier reasoning."
+                className="w-full rounded-xl px-3 py-2 text-[12px] panel-input"
               />
             </div>
 
-            {ruleError && <p className="text-[13px] text-[#E84D1C] font-medium">{ruleError}</p>}
+            {ruleError && <p className="text-[12px] text-[#E84D1C] font-medium">{ruleError}</p>}
 
-            <div className="flex justify-end gap-3 glisse-shell">
+            <div className="flex justify-end gap-2 glisse-shell">
               <button
                 type="button"
                 onClick={() => setShowNewForm(false)}
-                className="tag-transparent px-4 py-2 text-[13px] font-medium text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer"
+                className="tag-transparent px-3 py-1.5 text-[12px] font-medium text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer"
               >
                 Cancel
               </button>
@@ -380,9 +380,9 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                 size="sm"
                 tint="#E84D1C"
                 loading={isMutatingRule}
-                className="!px-5 !py-2.5 !min-h-[40px] !h-auto !text-[13px] !font-semibold !text-white cursor-pointer"
+                className="!px-4 !py-1.5 !min-h-[34px] !h-auto !text-[12px] !font-semibold !text-white cursor-pointer"
               >
-                {isMutatingRule ? 'Saving Rule...' : 'Save Active Rule'}
+                {isMutatingRule ? 'Saving...' : 'Save Rule'}
               </GlisseButton>
             </div>
           </form>
@@ -390,22 +390,22 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
 
         {/* Rules Table — Flat Hairline Container */}
         <div className="overflow-x-auto border-y editorial-hairline">
-          <table className="w-full text-left text-[13px]">
+          <table className="w-full text-left text-[12px]">
             <thead>
-              <tr className="border-b editorial-hairline text-[#585B60] dark:text-[#989690] font-mono text-[11px] uppercase tracking-[0.12em]">
-                <th className="py-3.5 px-3.5 font-semibold">Priority</th>
-                <th className="py-3.5 px-3.5 font-semibold">Rule Name & Reasoning</th>
-                <th className="py-3.5 px-3.5 font-semibold">Trigger Condition</th>
-                <th className="py-3.5 px-3.5 font-semibold">Target Model</th>
-                <th className="py-3.5 px-3.5 font-semibold text-right">Hits</th>
-                <th className="py-3.5 px-3.5 font-semibold text-right">Status & Controls</th>
+              <tr className="border-b editorial-hairline text-[#585B60] dark:text-[#989690] font-mono text-[10px] uppercase tracking-[0.12em]">
+                <th className="py-2 px-3 font-semibold">Priority</th>
+                <th className="py-2 px-3 font-semibold">Rule Name & Reasoning</th>
+                <th className="py-2 px-3 font-semibold">Condition</th>
+                <th className="py-2 px-3 font-semibold">Target</th>
+                <th className="py-2 px-3 font-semibold text-right">Hits</th>
+                <th className="py-2 px-3 font-semibold text-right">Controls</th>
               </tr>
             </thead>
             <tbody className="divide-y editorial-hairline">
               {rules.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-sm text-[#585B60] dark:text-[#989690]">
-                    No custom routing rules configured. Add a rule above to override default score thresholds.
+                  <td colSpan={6} className="py-6 text-center text-[12px] text-[#585B60] dark:text-[#989690]">
+                    No custom routing rules configured.
                   </td>
                 </tr>
               ) : (
@@ -420,7 +420,7 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                           : 'opacity-55'
                       }`}
                     >
-                      <td className="py-3.5 px-3.5 font-mono tabular-nums whitespace-nowrap">
+                      <td className="py-2 px-3 font-mono tabular-nums whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <span className="font-bold text-[#121417] dark:text-[#F3EFEA]">
                             #{rule.priority}
@@ -446,45 +446,45 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-3.5 max-w-[280px]">
+                      <td className="py-2 px-3 max-w-[240px]">
                         <div className="font-semibold text-[#121417] dark:text-[#F3EFEA]">
                           {rule.name}
                         </div>
-                        <div className="text-xs text-[#585B60] dark:text-[#989690] line-clamp-2 mt-0.5">
+                        <div className="text-[11px] text-[#585B60] dark:text-[#989690] line-clamp-1">
                           {rule.reasonTemplate}
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-3.5 font-mono text-xs">
+                      <td className="py-2 px-3 font-mono text-[11px]">
                         <div className="text-[#585B60] dark:text-[#989690]">
                           {rule.conditionType}
                         </div>
-                        <div className="text-[#121417] dark:text-[#F3EFEA] font-medium truncate max-w-[190px]">
+                        <div className="text-[#121417] dark:text-[#F3EFEA] font-medium truncate max-w-[170px]">
                           {rule.conditionValue || 'auto'}
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-3.5 font-mono text-xs whitespace-nowrap">
+                      <td className="py-2 px-3 font-mono text-[11px] whitespace-nowrap">
                         <div className="font-semibold text-[#121417] dark:text-[#F3EFEA]">
                           {targetModel?.name || rule.targetModelId}
                         </div>
-                        <div className="text-[11px] text-[#585B60] dark:text-[#989690]">
+                        <div className="text-[10px] text-[#585B60] dark:text-[#989690]">
                           {targetModel?.tier === 'local'
-                            ? '$0.00 / 1M'
-                            : `$${targetModel?.inputCostPer1M}/1M in`}
+                            ? '$0.00/1M'
+                            : `$${targetModel?.inputCostPer1M}/1M`}
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-3.5 text-right font-mono font-semibold tabular-nums text-[#121417] dark:text-[#F3EFEA]">
+                      <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums text-[#121417] dark:text-[#F3EFEA]">
                         {rule.hitCount || 0}
                       </td>
 
-                      <td className="py-3.5 px-3.5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
+                      <td className="py-2 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleToggleRule(rule)}
-                            className={`tag-transparent px-2 py-1 text-xs font-mono font-semibold cursor-pointer transition-colors ${
+                            className={`tag-transparent px-2 py-0.5 text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
                               rule.enabled
                                 ? 'text-[#E84D1C]'
                                 : 'text-[#585B60] dark:text-[#989690]'
@@ -496,9 +496,9 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                             type="button"
                             onClick={() => handleDeleteRule(rule.id)}
                             aria-label={`Delete rule ${rule.name}`}
-                            className="p-1.5 rounded-lg text-[#585B60] hover:text-[#E84D1C] transition-colors cursor-pointer"
+                            className="p-1 rounded-lg text-[#585B60] hover:text-[#E84D1C] transition-colors cursor-pointer"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
@@ -513,23 +513,23 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
 
       {/* Complexity Cutoffs & Global Policy Guardrails */}
       {showThresholdControls && (
-        <div className="surface-concrete rounded-[28px] border editorial-hairline p-6 sm:p-8 space-y-6 transition-colors">
-          <div className="flex items-center justify-between flex-wrap gap-3 pb-4 border-b editorial-hairline">
-            <div className="space-y-1">
-              <h3 className="typo-h2">Fallback Complexity Thresholds & Guardrails</h3>
-              <p className="typo-body text-[13px] text-[#585B60] dark:text-[#989690]">
-                Applied whenever no custom rule above matches the incoming request.
+        <div className="surface-concrete rounded-[20px] border editorial-hairline p-4 space-y-4 transition-colors">
+          <div className="flex items-center justify-between flex-wrap gap-2 pb-2.5 border-b editorial-hairline">
+            <div>
+              <h3 className="typo-h2">Fallback Thresholds &amp; Guardrails</h3>
+              <p className="typo-body text-[12px] text-[#585B60] dark:text-[#989690]">
+                Applied when no custom rule above matches.
               </p>
             </div>
 
-            <div className="flex items-center gap-3 glisse-shell">
+            <div className="flex items-center gap-2.5 glisse-shell">
               <button
                 type="button"
                 onClick={handleResetDefaults}
-                className="tag-transparent px-3 py-2 text-[13px] font-mono text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] flex items-center gap-1.5 cursor-pointer"
+                className="tag-transparent px-2.5 py-1.5 text-[12px] font-mono text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] flex items-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Defaults</span>
+                <span>Reset</span>
               </button>
               <GlisseButton
                 variant="filled"
@@ -537,7 +537,7 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                 tint="#E84D1C"
                 loading={savingPolicy}
                 onClick={handleSaveThresholds}
-                className={`!px-4 !py-2.5 !min-h-[40px] !h-auto !text-[13px] !font-semibold !text-white cursor-pointer ${
+                className={`!px-3.5 !py-1.5 !min-h-[34px] !h-auto !text-[12px] !font-semibold !text-white cursor-pointer ${
                   savedNotice ? 'pulse-confirm' : ''
                 }`}
               >
@@ -546,19 +546,19 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                     {savedNotice ? <Check className="w-3.5 h-3.5" /> : <Sliders className="w-3.5 h-3.5" />}
                   </span>
                   <span>
-                    {savedNotice ? 'Thresholds Saved' : savingPolicy ? 'Saving...' : 'Save Thresholds'}
+                    {savedNotice ? 'Saved' : savingPolicy ? 'Saving...' : 'Save Thresholds'}
                   </span>
                 </span>
               </GlisseButton>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-            <div className="space-y-5">
-              <div className="space-y-2">
-                <div className="flex justify-between text-[13px] font-mono">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="space-y-3.5">
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[12px] font-mono">
                   <span className="font-semibold text-[#121417] dark:text-[#F3EFEA]">
-                    Local Edge Cutoff (Score 0 – {localPolicy.localThreshold})
+                    Local Edge Cutoff (0 &ndash; {localPolicy.localThreshold})
                   </span>
                   <span className="tag-transparent font-bold text-[#E84D1C] tabular-nums">
                     {localPolicy.localThreshold} / 100
@@ -578,15 +578,12 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                   }
                   className="w-full accent-[#E84D1C] cursor-pointer"
                 />
-                <div className="text-xs text-[#585B60] dark:text-[#989690]">
-                  Requests scoring ≤ {localPolicy.localThreshold} stay on Local Edge hardware ($0.00 cost).
-                </div>
               </div>
 
-              <div className="space-y-2">
-                <div className="flex justify-between text-[13px] font-mono">
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[12px] font-mono">
                   <span className="font-semibold text-[#121417] dark:text-[#F3EFEA]">
-                    Frontier Escalation Cutoff (Score &gt; {localPolicy.cloudLiteThreshold})
+                    Frontier Escalation Cutoff (&gt; {localPolicy.cloudLiteThreshold})
                   </span>
                   <span className="tag-transparent font-bold text-[#121417] dark:text-[#F3EFEA] tabular-nums">
                     {localPolicy.cloudLiteThreshold} / 100
@@ -606,14 +603,11 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                   }
                   className="w-full accent-[#E84D1C] cursor-pointer"
                 />
-                <div className="text-xs text-[#585B60] dark:text-[#989690]">
-                  Requests above {localPolicy.cloudLiteThreshold} escalate to Gemini 3.1 Pro Flagship.
-                </div>
               </div>
             </div>
 
-            <div className="space-y-5 pt-1">
-              <label className="flex items-start gap-3 pb-4 border-b editorial-hairline cursor-pointer">
+            <div className="space-y-3 pt-1">
+              <label className="flex items-start gap-2.5 pb-3 border-b editorial-hairline cursor-pointer">
                 <input
                   type="checkbox"
                   checked={localPolicy.privacyStrictLocal}
@@ -623,20 +617,20 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                       privacyStrictLocal: e.target.checked,
                     })
                   }
-                  className="mt-1 accent-[#E84D1C] cursor-pointer"
+                  className="mt-0.5 accent-[#E84D1C] cursor-pointer"
                 />
                 <div>
-                  <div className="text-[13px] font-semibold text-[#121417] dark:text-[#F3EFEA] flex items-center gap-1.5">
-                    <Shield className="w-4 h-4 text-[#E84D1C]" />
+                  <div className="text-[12px] font-semibold text-[#121417] dark:text-[#F3EFEA] flex items-center gap-1.5">
+                    <Shield className="w-3.5 h-3.5 text-[#E84D1C]" />
                     <span>Enforce Zero-Egress Local Lock on PII</span>
                   </div>
-                  <p className="text-xs text-[#585B60] dark:text-[#989690] mt-1">
-                    Always blocks external cloud routing when SSN, HIPAA, GDPR, or medical identifiers appear.
+                  <p className="text-[11px] text-[#585B60] dark:text-[#989690]">
+                    Blocks external cloud routing when SSN, HIPAA, GDPR, or medical identifiers appear.
                   </p>
                 </div>
               </label>
 
-              <label className="flex items-start gap-3 cursor-pointer">
+              <label className="flex items-start gap-2.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={localPolicy.enableAutoDecomposition}
@@ -646,15 +640,15 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                       enableAutoDecomposition: e.target.checked,
                     })
                   }
-                  className="mt-1 accent-[#E84D1C] cursor-pointer"
+                  className="mt-0.5 accent-[#E84D1C] cursor-pointer"
                 />
                 <div>
-                  <div className="text-[13px] font-semibold text-[#121417] dark:text-[#F3EFEA] flex items-center gap-1.5">
-                    <Zap className="w-4 h-4 text-[#E84D1C]" />
+                  <div className="text-[12px] font-semibold text-[#121417] dark:text-[#F3EFEA] flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5 text-[#E84D1C]" />
                     <span>Enable Multi-Part Sub-Task Splitting</span>
                   </div>
-                  <p className="text-xs text-[#585B60] dark:text-[#989690] mt-1">
-                    Splits composite requests into discrete sub-prompts routed independently across tiers.
+                  <p className="text-[11px] text-[#585B60] dark:text-[#989690]">
+                    Splits composite requests into discrete sub-prompts routed across tiers.
                   </p>
                 </div>
               </label>

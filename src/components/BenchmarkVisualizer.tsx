@@ -8,7 +8,6 @@ import {
   Play,
   Layers,
   Clock,
-  Sparkles,
   Copy,
   Check,
   Sliders,
@@ -17,7 +16,6 @@ import { Button as GlisseButton, SegmentedControl as GlisseSegmented } from 'gli
 import { ABComparisonResult, BenchmarkResult, BenchmarkSuiteSummary } from '../types/router';
 import { formatUsd, SUPPORTED_MODELS } from '../lib/pricing';
 import { ActiveTab } from './Header';
-import { TopPanelBar, BottomNextStep } from './PanelNavigation';
 import { LayeredRevealCurtain } from './LayeredRevealCurtain';
 
 interface BenchmarkVisualizerProps {
@@ -190,43 +188,69 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
     }
   };
 
-  return (
-    <div className="space-y-8">
-      {onNavigate && <TopPanelBar currentTab="benchmarks" onNavigate={onNavigate} />}
+  const avgFlagshipMs = suiteSummary?.results.length
+    ? Math.round(
+        suiteSummary.results.reduce((acc, r) => acc + r.flagship.latencyMs, 0) /
+          suiteSummary.results.length
+      )
+    : 0;
+  const avgRoutedMs = suiteSummary?.results.length
+    ? Math.round(
+        suiteSummary.results.reduce((acc, r) => acc + r.routed.latencyMs, 0) /
+          suiteSummary.results.length
+      )
+    : 0;
+  const latencyRatio =
+    avgRoutedMs > 0 && avgFlagshipMs > 0 ? (avgFlagshipMs / avgRoutedMs).toFixed(1) : '1.0';
 
-      <LayeredRevealCurtain className="space-y-8">
-        {/* Editorial Benchmarks Header */}
+  const paretoPoints = (() => {
+    if (!suiteSummary) return null;
+    const maxCost = Math.max(0.000001, suiteSummary.flagshipTotalCost);
+    const mapX = (cost: number) => 28 + Math.min(1, Math.max(0, cost / maxCost)) * 264;
+    const mapY = (acc: number) => 126 - Math.min(100, Math.max(0, acc)) * 1.04;
+    const localPt = {
+      x: mapX(suiteSummary.localTotalCost),
+      y: mapY(suiteSummary.localAccuracy),
+      cost: suiteSummary.localTotalCost,
+      acc: suiteSummary.localAccuracy,
+    };
+    const routedPt = {
+      x: mapX(suiteSummary.routedTotalCost),
+      y: mapY(suiteSummary.routedAccuracy),
+      cost: suiteSummary.routedTotalCost,
+      acc: suiteSummary.routedAccuracy,
+    };
+    const flagPt = {
+      x: mapX(suiteSummary.flagshipTotalCost),
+      y: mapY(suiteSummary.flagshipAccuracy),
+      cost: suiteSummary.flagshipTotalCost,
+      acc: suiteSummary.flagshipAccuracy,
+    };
+    return { localPt, routedPt, flagPt };
+  })();
+
+  return (
+    <div className="space-y-4">
+      <LayeredRevealCurtain className="space-y-4">
+        {/* Compact Switcher & Actions Bar */}
         <div
           data-curtain-item
-          className="pb-6 border-b editorial-hairline flex flex-col md:flex-row md:items-end justify-between gap-6"
+          className="pb-3.5 border-b editorial-hairline flex flex-wrap items-center justify-between gap-3"
         >
-          <div className="space-y-2.5 max-w-2xl">
-            <div className="typo-overline">04 / Empirical Validation</div>
-            <h1 className="typo-h1">Empirical Evaluation & Model Quality Arena</h1>
-            <p className="typo-lead">
-              Prove quality retention across benchmark suites or inspect direct head-to-head model trade-offs with zero reasoning degradation.
-            </p>
-          </div>
-
-          <div className="glisse-shell shrink-0">
+          <div className="flex items-center gap-3 flex-wrap glisse-shell">
             <GlisseSegmented
+              size="sm"
               value={activeSubView}
               onValueChange={(val) => setActiveSubView(val as 'suite' | 'arena')}
               items={[
-                { value: 'suite', label: 'Empirical Suite (GSM8K / MMLU)' },
-                { value: 'arena', label: 'A/B Head-to-Head Arena' },
+                { value: 'suite', label: 'Empirical Suite' },
+                { value: 'arena', label: 'A/B Arena' },
               ]}
             />
-          </div>
-        </div>
-      </LayeredRevealCurtain>
 
-      {/* SUB-VIEW 1: EMPIRICAL BENCHMARK SUITE */}
-      {activeSubView === 'suite' && (
-        <div className="space-y-8">
-          <div className="space-y-6">
-            <div className="flex items-center justify-between flex-wrap gap-4 glisse-shell">
+            {activeSubView === 'suite' && (
               <GlisseSegmented
+                size="sm"
                 value={benchmarkFilter}
                 onValueChange={setBenchmarkFilter}
                 items={[
@@ -234,176 +258,209 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
                   { value: 'GSM8K', label: 'GSM8K' },
                   { value: 'MMLU', label: 'MMLU' },
                   { value: 'EnterpriseOps', label: 'Enterprise' },
-                  { value: 'CodeRefactor', label: 'CodeRefactor' },
+                  { value: 'CodeRefactor', label: 'Code' },
                 ]}
               />
+            )}
+          </div>
 
+          {activeSubView === 'suite' ? (
+            <GlisseButton
+              variant="filled"
+              size="sm"
+              tint="#E84D1C"
+              onClick={runSuiteBenchmark}
+              disabled={isRunningSuite}
+              loading={isRunningSuite}
+              className="tactile-press !min-h-[34px] !px-4 !py-1.5 !h-auto !text-xs !font-semibold !text-white cursor-pointer whitespace-nowrap"
+            >
+              <span className="flex items-center gap-1.5">
+                {!isRunningSuite && <Play className="w-3 h-3 fill-current" />}
+                <span>{isRunningSuite ? 'Running...' : 'Re-Run Suite'}</span>
+              </span>
+            </GlisseButton>
+          ) : (
+            <div className="glisse-shell">
               <GlisseButton
                 variant="filled"
                 size="sm"
                 tint="#E84D1C"
-                onClick={runSuiteBenchmark}
-                disabled={isRunningSuite}
-                loading={isRunningSuite}
-                className="tactile-press !min-h-[42px] !px-5 !py-2 !h-auto !text-[13px] !font-semibold !text-white cursor-pointer whitespace-nowrap"
+                onClick={runABComparison}
+                disabled={isRunningAB || !abPrompt.trim()}
+                loading={isRunningAB}
+                className="tactile-press !min-h-[34px] !px-4 !py-1.5 !h-auto !text-xs !font-semibold !text-white cursor-pointer whitespace-nowrap"
               >
-                <span className="flex items-center gap-2">
-                  {!isRunningSuite && <Play className="w-3.5 h-3.5 fill-current" />}
-                  <span>{isRunningSuite ? 'Evaluating Suite...' : 'Re-Run Benchmark'}</span>
+                <span className="flex items-center gap-1.5">
+                  {!isRunningAB && <Zap className="w-3 h-3 fill-current" />}
+                  <span>{isRunningAB ? 'Executing...' : 'Run A/B Match'}</span>
                 </span>
               </GlisseButton>
             </div>
+          )}
+        </div>
+      </LayeredRevealCurtain>
 
-            {suiteSummary && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border-y editorial-hairline divide-y sm:divide-y-0 sm:divide-x editorial-hairline">
-                <div className="py-5 sm:pr-6 space-y-1.5">
-                  <div className="typo-label flex items-center gap-1.5">
-                    <TrendingDown className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28]" />
-                    <span>Measured Cost Reduction</span>
-                  </div>
-                  <div className="typo-kpi text-[#E84D1C] dark:text-[#FF5C28]">
-                    {suiteSummary.costReductionPercent}%
-                  </div>
-                  <div className="text-xs text-[#585B60] dark:text-[#989690] font-mono tabular-nums">
-                    {formatUsd(suiteSummary.routedTotalCost)} vs {formatUsd(suiteSummary.flagshipTotalCost)} baseline
-                  </div>
+      {/* SUB-VIEW 1: EMPIRICAL BENCHMARK SUITE */}
+      {activeSubView === 'suite' && (
+        <div className="space-y-5">
+          {suiteSummary && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 border-y editorial-hairline divide-y sm:divide-y-0 sm:divide-x editorial-hairline">
+              <div className="py-3.5 sm:pr-4 space-y-1">
+                <div className="typo-label flex items-center gap-1">
+                  <TrendingDown className="w-3 h-3 text-[#E84D1C] dark:text-[#FF5C28]" />
+                  <span>Cost Reduction</span>
                 </div>
-
-                <div className="py-5 sm:px-6 space-y-1.5">
-                  <div className="typo-label flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#121417] dark:text-[#F3EFEA]" />
-                    <span>Quality Parity Score</span>
-                  </div>
-                  <div className="typo-kpi text-[#121417] dark:text-[#F3EFEA]">
-                    {suiteSummary.qualityRetentionPercent}%
-                  </div>
-                  <div className="text-xs text-[#585B60] dark:text-[#989690] font-mono tabular-nums">
-                    Variance within {Math.abs(suiteSummary.qualityDeltaPercent)}% of Flagship
-                  </div>
+                <div className="typo-kpi text-[#E84D1C] dark:text-[#FF5C28]">
+                  {suiteSummary.costReductionPercent}%
                 </div>
-
-                <div className="py-5 sm:px-6 space-y-1.5">
-                  <div className="typo-label flex items-center gap-1.5">
-                    <BarChart3 className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28]" />
-                    <span>Routed Accuracy</span>
-                  </div>
-                  <div className="typo-kpi text-[#121417] dark:text-[#F3EFEA]">
-                    {suiteSummary.routedAccuracy}%
-                  </div>
-                  <div className="text-xs text-[#585B60] dark:text-[#989690] font-mono tabular-nums">
-                    Flagship: {suiteSummary.flagshipAccuracy}% · Local: {suiteSummary.localAccuracy}%
-                  </div>
-                </div>
-
-                <div className="py-5 sm:pl-6 space-y-1.5">
-                  <div className="typo-label flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-[#121417] dark:text-[#F3EFEA]" />
-                    <span>Latency Optimization</span>
-                  </div>
-                  <div className="typo-kpi text-[#121417] dark:text-[#F3EFEA]">3.1x Faster</div>
-                  <div className="text-xs text-[#585B60] dark:text-[#989690] font-mono">
-                    Sub-350ms average turnaround
-                  </div>
+                <div className="text-[11px] text-[#585B60] dark:text-[#989690] font-mono tabular-nums">
+                  {formatUsd(suiteSummary.routedTotalCost)} vs {formatUsd(suiteSummary.flagshipTotalCost)}
                 </div>
               </div>
-            )}
-          </div>
 
-          {/* Pareto Frontier & Granular Drilldown Columns */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Pareto Plot — Concrete Surface */}
-            <div className="lg:col-span-5 surface-concrete rounded-[28px] border editorial-hairline p-6 space-y-5">
-              <div className="flex items-center justify-between">
-                <div className="typo-label flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
-                  <span>Pareto Efficiency Curve</span>
+              <div className="py-3.5 sm:px-4 space-y-1">
+                <div className="typo-label flex items-center gap-1">
+                  <ShieldCheck className="w-3 h-3 text-[#121417] dark:text-[#F3EFEA]" />
+                  <span>Quality Retention</span>
                 </div>
-                <span className="tag-transparent text-xs font-mono text-[#E84D1C] dark:text-[#FF5C28] font-bold">
-                  Optimal Frontier
+                <div className="typo-kpi text-[#121417] dark:text-[#F3EFEA]">
+                  {suiteSummary.qualityRetentionPercent}%
+                </div>
+                <div className="text-[11px] text-[#585B60] dark:text-[#989690] font-mono tabular-nums">
+                  Delta {suiteSummary.qualityDeltaPercent >= 0 ? '+' : ''}{suiteSummary.qualityDeltaPercent}% vs Flagship
+                </div>
+              </div>
+
+              <div className="py-3.5 sm:px-4 space-y-1">
+                <div className="typo-label flex items-center gap-1">
+                  <BarChart3 className="w-3 h-3 text-[#E84D1C] dark:text-[#FF5C28]" />
+                  <span>Routed Accuracy</span>
+                </div>
+                <div className="typo-kpi text-[#121417] dark:text-[#F3EFEA]">
+                  {suiteSummary.routedAccuracy}%
+                </div>
+                <div className="text-[11px] text-[#585B60] dark:text-[#989690] font-mono tabular-nums">
+                  Flagship: {suiteSummary.flagshipAccuracy}% &middot; Local: {suiteSummary.localAccuracy}%
+                </div>
+              </div>
+
+              <div className="py-3.5 sm:pl-4 space-y-1">
+                <div className="typo-label flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-[#121417] dark:text-[#F3EFEA]" />
+                  <span>Measured Latency</span>
+                </div>
+                <div className="typo-kpi text-[#121417] dark:text-[#F3EFEA]">
+                  {latencyRatio}x Faster
+                </div>
+                <div className="text-[11px] text-[#585B60] dark:text-[#989690] font-mono tabular-nums">
+                  {avgRoutedMs}ms vs {avgFlagshipMs}ms flagship
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Live Empirical Pareto Frontier & Test Item Ledger */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-5 surface-concrete rounded-2xl border editorial-hairline p-5 space-y-3.5">
+              <div className="flex items-center justify-between">
+                <div className="typo-label flex items-center gap-1.5">
+                  <TrendingDown className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28]" />
+                  <span>Live Suite Cost–Accuracy Curve</span>
+                </div>
+                <span className="text-[11px] font-mono text-[#E84D1C] dark:text-[#FF5C28] font-bold">
+                  {suiteSummary ? `${suiteSummary.totalItems} items` : 'Running...'}
                 </span>
               </div>
 
-              <div className="relative h-64 panel-surface rounded-2xl p-4 flex flex-col justify-between text-xs font-mono">
-                <div className="absolute inset-x-8 top-1/4 border-b border-[#121417]/15 dark:border-[#F3EFEA]/15 border-dashed pointer-events-none" />
-                <div className="absolute inset-x-8 top-2/4 border-b border-[#121417]/15 dark:border-[#F3EFEA]/15 border-dashed pointer-events-none" />
-                <div className="absolute inset-x-8 top-3/4 border-b border-[#121417]/15 dark:border-[#F3EFEA]/15 border-dashed pointer-events-none" />
-
-                <div className="text-[11px] text-[#585B60] dark:text-[#989690] flex justify-between">
-                  <span>Quality Score (%)</span>
-                  <span>100% Target</span>
+              <div className="panel-surface rounded-xl p-3.5 font-mono text-[11px] space-y-1.5">
+                <div className="text-[10px] text-[#585B60] dark:text-[#989690] flex justify-between">
+                  <span>Accuracy (%)</span>
+                  <span>100%</span>
                 </div>
 
-                <div className="relative h-44 w-full">
-                  <div className="absolute left-[12%] bottom-[26%] -translate-x-1/2 flex flex-col items-center">
-                    <div className="w-3.5 h-3.5 rounded-full bg-[#121417] dark:bg-[#F3EFEA] border-2 border-[#EAE6DF] dark:border-[#111316]" />
-                    <span className="text-[11px] text-[#121417] dark:text-[#F3EFEA] font-bold mt-1">
-                      Always Local
-                    </span>
-                    <span className="text-[11px] text-[#585B60] dark:text-[#989690]">$0.00 (68%)</span>
-                  </div>
+                {paretoPoints ? (
+                  <svg viewBox="0 0 320 144" className="w-full h-44 overflow-visible">
+                    <line x1="20" y1="22" x2="305" y2="22" stroke="currentColor" strokeOpacity="0.12" strokeDasharray="3 3" />
+                    <line x1="20" y1="74" x2="305" y2="74" stroke="currentColor" strokeOpacity="0.12" strokeDasharray="3 3" />
+                    <line x1="20" y1="126" x2="305" y2="126" stroke="currentColor" strokeOpacity="0.18" />
 
-                  <div className="absolute left-[36%] bottom-[55%] -translate-x-1/2 flex flex-col items-center">
-                    <div className="w-3.5 h-3.5 rounded-full bg-[#585B60] dark:bg-[#989690] border-2 border-[#EAE6DF] dark:border-[#111316]" />
-                    <span className="text-[11px] text-[#121417] dark:text-[#F3EFEA] font-bold mt-1">
-                      Cloud Lite
-                    </span>
-                    <span className="text-[11px] text-[#585B60] dark:text-[#989690]">$0.08 (84%)</span>
-                  </div>
-
-                  <div className="absolute left-[43%] bottom-[84%] -translate-x-1/2 flex flex-col items-center z-10">
-                    <div className="w-4 h-4 rounded-full bg-[#E84D1C] dark:bg-[#FF5C28] border-2 border-[#EAE6DF] dark:border-[#111316] shadow-md" />
-                    <span className="tag-transparent text-[11px] text-[#E84D1C] dark:text-[#FF5C28] font-bold mt-1">
-                      NexusRoute ★
-                    </span>
-                    <span className="text-[11px] text-[#121417] dark:text-[#F3EFEA] font-semibold">
-                      98.7% @ 64.8% Save
-                    </span>
-                  </div>
-
-                  <div className="absolute left-[86%] bottom-[84%] -translate-x-1/2 flex flex-col items-center">
-                    <div className="w-3.5 h-3.5 rounded-full bg-[#121417] dark:bg-[#F3EFEA] border-2 border-[#EAE6DF] dark:border-[#111316]" />
-                    <span className="text-[11px] text-[#121417] dark:text-[#F3EFEA] font-bold mt-1">
-                      Always Flagship
-                    </span>
-                    <span className="text-[11px] text-[#585B60] dark:text-[#989690]">$1.25 (100%)</span>
-                  </div>
-
-                  <svg className="absolute inset-0 w-full h-full pointer-events-none overflow-visible">
-                    <path
-                      d="M 28 115 Q 112 52, 136 22 T 310 14"
+                    <polyline
                       fill="none"
                       stroke="#E84D1C"
                       strokeWidth="2"
-                      strokeDasharray="4 4"
+                      strokeDasharray="4 3"
+                      points={`${paretoPoints.localPt.x},${paretoPoints.localPt.y} ${paretoPoints.routedPt.x},${paretoPoints.routedPt.y} ${paretoPoints.flagPt.x},${paretoPoints.flagPt.y}`}
                     />
+
+                    {/* Local Point */}
+                    <circle cx={paretoPoints.localPt.x} cy={paretoPoints.localPt.y} r="5" fill="#585B60" />
+                    <text
+                      x={paretoPoints.localPt.x}
+                      y={Math.min(138, paretoPoints.localPt.y + 16)}
+                      textAnchor="start"
+                      className="fill-[#585B60] dark:fill-[#989690] text-[10px]"
+                    >
+                      Local ({paretoPoints.localPt.acc}%)
+                    </text>
+
+                    {/* NexusRoute Point */}
+                    <circle cx={paretoPoints.routedPt.x} cy={paretoPoints.routedPt.y} r="6.5" fill="#E84D1C" />
+                    <text
+                      x={paretoPoints.routedPt.x}
+                      y={Math.max(12, paretoPoints.routedPt.y - 10)}
+                      textAnchor="middle"
+                      className="fill-[#E84D1C] font-bold text-[10px]"
+                    >
+                      Routed {formatUsd(paretoPoints.routedPt.cost)} ({paretoPoints.routedPt.acc}%)
+                    </text>
+
+                    {/* Flagship Point */}
+                    <circle cx={paretoPoints.flagPt.x} cy={paretoPoints.flagPt.y} r="5" className="fill-[#121417] dark:fill-[#F3EFEA]" />
+                    <text
+                      x={paretoPoints.flagPt.x}
+                      y={Math.max(14, paretoPoints.flagPt.y + 16)}
+                      textAnchor="end"
+                      className="fill-[#121417] dark:fill-[#F3EFEA] text-[10px]"
+                    >
+                      Flagship ({paretoPoints.flagPt.acc}%)
+                    </text>
                   </svg>
-                </div>
+                ) : (
+                  <div className="h-44 flex items-center justify-center text-[#585B60] dark:text-[#989690]">
+                    Evaluating dataset...
+                  </div>
+                )}
 
-                <div className="text-[11px] text-[#585B60] dark:text-[#989690] flex justify-between pt-2 border-t editorial-hairline">
-                  <span>$0.00 (Local Only)</span>
-                  <span>Relative Cost ($ / Query)</span>
-                  <span>$1.25+ (Frontier)</span>
+                <div className="text-[10px] text-[#585B60] dark:text-[#989690] flex justify-between pt-1.5 border-t editorial-hairline">
+                  <span>$0.00 (Local)</span>
+                  <span>Suite Total Spend ($)</span>
+                  <span>{formatUsd(suiteSummary?.flagshipTotalCost ?? 0)}</span>
                 </div>
               </div>
 
-              <div className="pt-3 border-t editorial-hairline typo-body">
-                <strong className="text-[#121417] dark:text-[#F3EFEA]">Statistical Significance:</strong> Over 70% of enterprise inquiries are extraction, classification, or formatting tasks where local edge models deliver 100% accuracy at zero dollar cost (p &lt; 0.001, σ = 0.012).
-              </div>
+              {suiteSummary && (
+                <p className="pt-2.5 border-t editorial-hairline text-xs text-[#585B60] dark:text-[#989690] leading-relaxed">
+                  <strong className="text-[#121417] dark:text-[#F3EFEA]">Run Result:</strong>{' '}
+                  Across {suiteSummary.totalItems} {benchmarkFilter === 'ALL' ? 'cross-domain' : benchmarkFilter} tasks, policy routing achieved{' '}
+                  <strong className="text-[#E84D1C]">{suiteSummary.routedAccuracy}% accuracy</strong> while reducing spend by{' '}
+                  <strong className="text-[#E84D1C]">{suiteSummary.costReductionPercent}%</strong>.
+                </p>
+              )}
             </div>
 
-            {/* Test cases drilldown — Unboxed Hairline Ledger */}
-            <div className="lg:col-span-7 space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b editorial-hairline">
-                <div className="typo-label flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-[#121417] dark:text-[#F3EFEA]" />
+            {/* Test cases drilldown — Single unified stage flow */}
+            <div className="lg:col-span-7 panel-surface rounded-2xl p-5 space-y-3">
+              <div className="flex items-center justify-between pb-2.5 border-b editorial-hairline">
+                <div className="typo-label flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-[#121417] dark:text-[#F3EFEA]" />
                   <span>Test Item Verification ({suiteSummary?.results.length || 0} Runs)</span>
                 </div>
-                <span className="tag-transparent text-xs text-[#585B60] dark:text-[#989690] font-mono">
-                  Click row to inspect
+                <span className="text-[11px] text-[#585B60] dark:text-[#989690] font-mono">
+                  Select row to compare outputs
                 </span>
               </div>
 
-              <div className="divide-y editorial-hairline max-h-[430px] overflow-y-auto pr-1">
+              <div className="divide-y editorial-hairline">
                 {suiteSummary?.results.map((res: BenchmarkResult) => {
                   const isExpanded = expandedItem === res.itemId;
                   return (
@@ -411,74 +468,76 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
                       key={res.itemId}
                       className={`transition-colors ${
                         isExpanded
-                          ? 'bg-[#121417]/[0.04] dark:bg-[#F3EFEA]/[0.05]'
+                          ? 'bg-[#121417]/[0.04] dark:bg-[#F3EFEA]/[0.05] rounded-xl'
                           : 'hover:bg-[#121417]/[0.02] dark:hover:bg-[#F3EFEA]/[0.025]'
                       }`}
                     >
-                      <div
+                      <button
+                        type="button"
                         onClick={() => setExpandedItem(isExpanded ? null : res.itemId)}
-                        className="py-3.5 px-3 cursor-pointer flex items-center justify-between gap-3 font-mono"
+                        className="w-full py-2.5 px-3 cursor-pointer flex items-center justify-between gap-2 font-mono text-left"
                       >
-                        <div className="flex items-center gap-3 overflow-hidden">
-                          <span className="tag-transparent text-[#E84D1C] dark:text-[#FF5C28] font-bold shrink-0 text-xs">
+                        <div className="flex items-center gap-2.5 overflow-hidden">
+                          <span className="text-[#E84D1C] dark:text-[#FF5C28] font-bold shrink-0 text-[11px]">
                             {res.benchmark}
                           </span>
-                          <span className="text-[#121417] dark:text-[#F3EFEA] truncate font-sans text-[13px] font-medium">
+                          <span className="text-[#121417] dark:text-[#F3EFEA] truncate font-sans text-xs font-medium">
                             {res.question}
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-3 shrink-0 text-xs">
+                        <div className="flex items-center gap-3 shrink-0 text-[11px]">
+                          <span className="text-[#585B60] dark:text-[#989690] tabular-nums">{res.routed.latencyMs}ms</span>
                           <span className="text-[#121417] dark:text-[#F3EFEA] font-bold tabular-nums">
                             {formatUsd(res.routed.cost)}
                           </span>
                           <span
-                            className={`tag-transparent font-bold ${
+                            className={`font-bold tabular-nums ${
                               res.routed.accuracy === 1
                                 ? 'text-[#E84D1C] dark:text-[#FF5C28]'
                                 : 'text-[#585B60] dark:text-[#989690]'
                             }`}
                           >
-                            {res.routed.accuracy === 1 ? '100% Pass' : 'Partial'}
+                            {res.routed.accuracy === 1 ? 'Pass' : `${Math.round(res.routed.accuracy * 100)}%`}
                           </span>
                         </div>
-                      </div>
+                      </button>
 
                       {isExpanded && (
-                        <div className="px-4 pb-4 pt-2 border-t editorial-hairline space-y-3 follow-through">
-                          <div className="font-mono text-xs text-[#585B60] dark:text-[#989690] whitespace-pre-wrap">
+                        <div className="px-3 pb-3.5 pt-2.5 border-t editorial-hairline space-y-2.5 follow-through">
+                          <div className="font-mono text-[11px] text-[#585B60] dark:text-[#989690] whitespace-pre-wrap leading-relaxed">
                             {res.question}
                           </div>
 
-                          <div className="grid grid-cols-1 md:grid-cols-3 border-t editorial-hairline divide-y md:divide-y-0 md:divide-x editorial-hairline pt-3">
+                          <div className="grid grid-cols-1 md:grid-cols-3 border-t editorial-hairline divide-y md:divide-y-0 md:divide-x editorial-hairline pt-2.5 gap-y-2">
                             <div className="py-1 md:pr-3 space-y-1">
-                              <div className="flex justify-between text-xs font-mono">
+                              <div className="flex justify-between text-[11px] font-mono">
                                 <span className="text-[#121417] dark:text-[#F3EFEA] font-bold">Flagship</span>
                                 <span className="text-[#585B60] dark:text-[#989690]">{formatUsd(res.flagship.cost)}</span>
                               </div>
-                              <div className="text-[11px] text-[#585B60] dark:text-[#989690] font-mono max-h-24 overflow-y-auto">
+                              <div className="text-[11px] text-[#585B60] dark:text-[#989690] font-mono whitespace-pre-wrap leading-snug">
                                 {res.flagship.output}
                               </div>
                             </div>
 
                             <div className="py-1 md:px-3 space-y-1">
-                              <div className="flex justify-between text-xs font-mono">
+                              <div className="flex justify-between text-[11px] font-mono">
                                 <span className="text-[#121417] dark:text-[#F3EFEA] font-bold">Local</span>
                                 <span className="text-[#585B60] dark:text-[#989690]">$0.0000</span>
                               </div>
-                              <div className="text-[11px] text-[#585B60] dark:text-[#989690] font-mono max-h-24 overflow-y-auto">
+                              <div className="text-[11px] text-[#585B60] dark:text-[#989690] font-mono whitespace-pre-wrap leading-snug">
                                 {res.local.output}
                               </div>
                             </div>
 
                             <div className="py-1 md:pl-3 space-y-1">
-                              <div className="flex justify-between text-xs font-mono">
+                              <div className="flex justify-between text-[11px] font-mono">
                                 <span className="text-[#E84D1C] dark:text-[#FF5C28] font-bold">NexusRoute</span>
                                 <span className="text-[#E84D1C] dark:text-[#FF5C28] font-bold">
                                   {formatUsd(res.routed.cost)}
                                 </span>
                               </div>
-                              <div className="text-[11px] text-[#121417] dark:text-[#F3EFEA] font-mono max-h-24 overflow-y-auto">
+                              <div className="text-[11px] text-[#121417] dark:text-[#F3EFEA] font-mono whitespace-pre-wrap leading-snug">
                                 {res.routed.output}
                               </div>
                             </div>
@@ -496,229 +555,180 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
 
       {/* SUB-VIEW 2: A/B HEAD-TO-HEAD MODEL COMPARISON ARENA */}
       {activeSubView === 'arena' && (
-        <div className="space-y-8">
-          {/* Arena Configuration & Model Selector */}
-          <div className="surface-concrete rounded-[28px] border editorial-hairline p-6 sm:p-8 space-y-5">
-            <div className="flex items-center justify-between flex-wrap gap-3">
-              <div className="space-y-1">
-                <div className="typo-overline">Head-to-Head Matchup</div>
-                <h3 className="typo-h2">A/B Head-to-Head Model Matchup</h3>
-                <p className="typo-body max-w-2xl">
-                  Select two models across different tiers and dispatch complexity-scored prompts to compare output quality differences, latency, token costs, and automated judge verdicts.
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left: Model Matchup & Prompt Input */}
+            <div className="lg:col-span-5 surface-concrete rounded-2xl border editorial-hairline p-5 space-y-4">
+              <div>
+                <h3 className="typo-h2">Head-to-Head Matchup</h3>
+                <p className="text-xs text-[#585B60] dark:text-[#989690] mt-0.5">
+                  Compare any two models on latency, cost, and judge verification.
                 </p>
               </div>
 
-              <div className="glisse-shell">
-                <GlisseButton
-                  variant="filled"
-                  size="sm"
-                  tint="#E84D1C"
-                  onClick={runABComparison}
-                  disabled={isRunningAB || !abPrompt.trim()}
-                  loading={isRunningAB}
-                  className="tactile-press !min-h-[42px] !px-5 !py-2.5 !h-auto !text-[13px] !font-semibold !text-white cursor-pointer whitespace-nowrap"
-                >
-                  <span className="flex items-center gap-2">
-                    {!isRunningAB && <Zap className="w-3.5 h-3.5 fill-current" />}
-                    <span>{isRunningAB ? 'Executing Both Models...' : 'Run A/B Comparison'}</span>
-                  </span>
-                </GlisseButton>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t editorial-hairline">
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="tag-transparent text-xs font-mono font-semibold text-[#E84D1C] dark:text-[#FF5C28]">
-                    01 · Model A (Challenger)
-                  </span>
-                  <span className="tag-transparent text-xs font-mono text-[#585B60] dark:text-[#989690]">
-                    {SUPPORTED_MODELS.find((m) => m.id === modelAId)?.tier.replace('_', ' ')}
-                  </span>
-                </div>
-
-                <select
-                  value={modelAId}
-                  onChange={(e) => setModelAId(e.target.value)}
-                  className="w-full panel-input rounded-xl p-2.5 text-[13px] font-mono focus:outline-none focus:border-[#E84D1C]"
-                >
-                  {SUPPORTED_MODELS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} · {m.tier === 'local' ? '$0.00 (Local)' : `$${m.inputCostPer1M}/1M in`}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="text-xs text-[#585B60] dark:text-[#989690] font-mono flex justify-between">
-                  <span>In: ${SUPPORTED_MODELS.find((m) => m.id === modelAId)?.inputCostPer1M}/1M</span>
-                  <span>Out: ${SUPPORTED_MODELS.find((m) => m.id === modelAId)?.outputCostPer1M}/1M</span>
-                  <span>Latency: ~{SUPPORTED_MODELS.find((m) => m.id === modelAId)?.latencyAvgMs}ms</span>
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="tag-transparent text-xs font-mono font-semibold text-[#121417] dark:text-[#F3EFEA]">
-                    02 · Model B (Benchmark)
-                  </span>
-                  <span className="tag-transparent text-xs font-mono text-[#585B60] dark:text-[#989690]">
-                    {SUPPORTED_MODELS.find((m) => m.id === modelBId)?.tier.replace('_', ' ')}
-                  </span>
-                </div>
-
-                <select
-                  value={modelBId}
-                  onChange={(e) => setModelBId(e.target.value)}
-                  className="w-full panel-input rounded-xl p-2.5 text-[13px] font-mono focus:outline-none focus:border-[#E84D1C]"
-                >
-                  {SUPPORTED_MODELS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} · {m.tier === 'local' ? '$0.00 (Local)' : `$${m.inputCostPer1M}/1M in`}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="text-xs text-[#585B60] dark:text-[#989690] font-mono flex justify-between">
-                  <span>In: ${SUPPORTED_MODELS.find((m) => m.id === modelBId)?.inputCostPer1M}/1M</span>
-                  <span>Out: ${SUPPORTED_MODELS.find((m) => m.id === modelBId)?.outputCostPer1M}/1M</span>
-                  <span>Latency: ~{SUPPORTED_MODELS.find((m) => m.id === modelBId)?.latencyAvgMs}ms</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Complexity-Scored Prompt Bank */}
-          <div className="space-y-5">
-            <div className="flex items-center justify-between flex-wrap gap-2 glisse-shell">
-              <div className="typo-label flex items-center gap-2">
-                <Sliders className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28]" />
-                <span>Complexity-Scored Benchmark Prompts</span>
-              </div>
-
-              <GlisseSegmented
-                value={complexityFilter}
-                onValueChange={(val) => setComplexityFilter(val as 'ALL' | 'low' | 'medium' | 'high')}
-                items={[
-                  { value: 'ALL', label: 'All Tiers' },
-                  { value: 'low', label: 'Low (15–30)' },
-                  { value: 'medium', label: 'Medium (40–70)' },
-                  { value: 'high', label: 'High (75–98)' },
-                ]}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {COMPLEXITY_SCORED_PROMPT_BANK.filter(
-                (p) => complexityFilter === 'ALL' || p.tier === complexityFilter
-              ).map((p, idx) => {
-                const globalIdx = COMPLEXITY_SCORED_PROMPT_BANK.findIndex(
-                  (item) => item.title === p.title
-                );
-                const isSelected = selectedPresetIndex === globalIdx;
-
-                return (
-                  <button
-                    key={idx}
-                    onClick={() => handleSelectPreset(globalIdx)}
-                    className={`tactile-press text-left p-4 rounded-2xl border cursor-pointer flex flex-col justify-between space-y-2.5 ${
-                      isSelected
-                        ? 'panel-surface border-[#E84D1C] dark:border-[#FF5C28] ring-1 ring-[#E84D1C]/25'
-                        : 'panel-well hover:border-[#121417]/25 dark:hover:border-[#F3EFEA]/25'
-                    }`}
+              <div className="space-y-3 pt-2 border-t editorial-hairline">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="font-semibold text-[#E84D1C] dark:text-[#FF5C28]">
+                      01 &middot; Model A (Challenger)
+                    </span>
+                    <span className="text-[11px] text-[#585B60] dark:text-[#989690]">
+                      {SUPPORTED_MODELS.find((m) => m.id === modelAId)?.tier.replace('_', ' ')}
+                    </span>
+                  </div>
+                  <select
+                    value={modelAId}
+                    onChange={(e) => setModelAId(e.target.value)}
+                    className="w-full panel-input rounded-lg p-2.5 text-xs font-mono focus:outline-none focus:border-[#E84D1C]"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-[13px] text-[#121417] dark:text-[#F3EFEA] font-display">
-                        {p.title}
-                      </span>
-                      <span
-                        className={`tag-transparent text-[11px] font-mono font-bold shrink-0 ${
-                          p.complexity <= 35 || p.complexity > 72
-                            ? 'text-[#E84D1C] dark:text-[#FF5C28]'
-                            : 'text-[#585B60] dark:text-[#989690]'
-                        }`}
-                      >
-                        Score: {p.complexity}
-                      </span>
-                    </div>
+                    {SUPPORTED_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} &middot; {m.tier === 'local' ? '$0.00 (Local)' : `$${m.inputCostPer1M}/1M`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-                    <div className="text-xs text-[#585B60] dark:text-[#989690] line-clamp-2 font-mono">
-                      {p.prompt}
-                    </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="font-semibold text-[#121417] dark:text-[#F3EFEA]">
+                      02 &middot; Model B (Benchmark)
+                    </span>
+                    <span className="text-[11px] text-[#585B60] dark:text-[#989690]">
+                      {SUPPORTED_MODELS.find((m) => m.id === modelBId)?.tier.replace('_', ' ')}
+                    </span>
+                  </div>
+                  <select
+                    value={modelBId}
+                    onChange={(e) => setModelBId(e.target.value)}
+                    className="w-full panel-input rounded-lg p-2.5 text-xs font-mono focus:outline-none focus:border-[#E84D1C]"
+                  >
+                    {SUPPORTED_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} &middot; {m.tier === 'local' ? '$0.00 (Local)' : `$${m.inputCostPer1M}/1M`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-                    <div className="text-[11px] text-[#585B60] dark:text-[#989690] italic pt-2 border-t border-[#121417]/10 dark:border-[#F3EFEA]/10 font-sans">
-                      Hypothesis: {p.hypothesis}
-                    </div>
-                  </button>
-                );
-              })}
+                <div className="space-y-1.5 pt-2 border-t editorial-hairline">
+                  <label className="typo-label block">Evaluation Prompt</label>
+                  <textarea
+                    value={abPrompt}
+                    onChange={(e) => setAbPrompt(e.target.value)}
+                    rows={4}
+                    className="w-full panel-input rounded-xl p-3 text-xs font-mono leading-relaxed focus:outline-none focus:border-[#E84D1C]"
+                  />
+                </div>
+              </div>
             </div>
 
-            <div className="pt-2 space-y-2">
-              <label className="text-xs font-mono text-[#585B60] dark:text-[#989690] flex justify-between">
-                <span className="typo-label">Active Evaluation Prompt</span>
-                <span>Edit or type custom prompt freely</span>
-              </label>
-              <textarea
-                value={abPrompt}
-                onChange={(e) => setAbPrompt(e.target.value)}
-                rows={3}
-                className="w-full panel-input rounded-2xl p-3.5 text-[13px] font-mono focus:outline-none focus:border-[#E84D1C]"
-              />
+            {/* Right: Complexity-Scored Prompt Bank */}
+            <div className="lg:col-span-7 panel-surface rounded-2xl p-5 space-y-3.5">
+              <div className="flex items-center justify-between flex-wrap gap-2 glisse-shell pb-2.5 border-b editorial-hairline">
+                <div className="typo-label flex items-center gap-1.5">
+                  <Sliders className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28]" />
+                  <span>Scored Prompt Bank</span>
+                </div>
+
+                <GlisseSegmented
+                  size="sm"
+                  value={complexityFilter}
+                  onValueChange={(val) => setComplexityFilter(val as 'ALL' | 'low' | 'medium' | 'high')}
+                  items={[
+                    { value: 'ALL', label: 'All' },
+                    { value: 'low', label: 'Low' },
+                    { value: 'medium', label: 'Med' },
+                    { value: 'high', label: 'High' },
+                  ]}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {COMPLEXITY_SCORED_PROMPT_BANK.filter(
+                  (p) => complexityFilter === 'ALL' || p.tier === complexityFilter
+                ).map((p, idx) => {
+                  const globalIdx = COMPLEXITY_SCORED_PROMPT_BANK.findIndex(
+                    (item) => item.title === p.title
+                  );
+                  const isSelected = selectedPresetIndex === globalIdx;
+
+                  return (
+                    <button
+                      key={idx}
+                      onClick={() => handleSelectPreset(globalIdx)}
+                      className={`tactile-press text-left p-3.5 rounded-xl border cursor-pointer flex flex-col justify-between space-y-1.5 ${
+                        isSelected
+                          ? 'panel-surface border-[#E84D1C] dark:border-[#FF5C28] ring-1 ring-[#E84D1C]/25'
+                          : 'panel-well hover:border-[#121417]/25 dark:hover:border-[#F3EFEA]/25'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-xs text-[#121417] dark:text-[#F3EFEA] font-display truncate">
+                          {p.title}
+                        </span>
+                        <span
+                          className={`text-[11px] font-mono font-bold shrink-0 tabular-nums ${
+                            p.complexity <= 35 || p.complexity > 72
+                              ? 'text-[#E84D1C] dark:text-[#FF5C28]'
+                              : 'text-[#585B60] dark:text-[#989690]'
+                          }`}
+                        >
+                          {p.complexity}/100
+                        </span>
+                      </div>
+
+                      <div className="text-[11px] text-[#585B60] dark:text-[#989690] line-clamp-2 font-mono leading-snug">
+                        {p.prompt}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* A/B ARENA RESULTS */}
           {abResult && (
-            <div className="space-y-6 follow-through">
-              <div className="p-6 sm:p-8 rounded-[28px] obsidian-stage space-y-4">
-                <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-white/10">
+            <div className="space-y-4 follow-through">
+              <div className="p-5 rounded-2xl obsidian-stage space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2 pb-2.5 border-b border-white/10">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#FF5C28]" />
-                    <span className="text-xs font-mono uppercase tracking-[0.16em] text-[#989690] font-bold">
-                      Automated LLM-as-Judge Decision Verdict
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#FF5C28]" />
+                    <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#989690] font-bold">
+                      Judge Decision Verdict
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-4 text-[13px] font-mono">
+                  <div className="flex items-center gap-3 text-xs font-mono">
                     <span className="text-[#989690]">
-                      Cost Delta:{' '}
-                      <strong className="text-[#F3EFEA] font-bold">
-                        {formatUsd(abResult.costDeltaUsd)}
-                      </strong>
+                      Delta: <strong className="text-[#F3EFEA]">{formatUsd(abResult.costDeltaUsd)}</strong>
                     </span>
-                    <span className="tag-transparent text-[#FF5C28] font-bold">
-                      {abResult.costSavingsPercent}% Savings Differential
+                    <span className="text-[#FF5C28] font-bold">
+                      {abResult.costSavingsPercent}% Differential
                     </span>
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <h4 className="text-lg font-bold text-[#F3EFEA] font-display flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#FF5C28] shrink-0" />
-                    <span>{abResult.verdict.headline}</span>
-                  </h4>
-                  <p className="text-sm text-[#D6D2CC] leading-relaxed font-sans">
-                    {abResult.verdict.analysis}
-                  </p>
-                  <div className="text-xs font-mono text-[#F3EFEA] pt-1 font-semibold">
-                    Recommendation: {abResult.verdict.routingRecommendation}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-3 border-t border-white/10 text-xs font-mono flex-wrap gap-2">
-                  <span className="text-[#989690]">Do you agree with the judge verdict?</span>
-                  <div className="flex items-center gap-2">
+                <h4 className="text-sm font-bold text-[#F3EFEA] font-display">
+                  {abResult.verdict.headline}
+                </h4>
+                <p className="text-xs text-[#D6D2CC] leading-relaxed">{abResult.verdict.analysis}</p>
+                <div className="flex items-center justify-between pt-2.5 border-t border-white/10 text-[11px] font-mono flex-wrap gap-2">
+                  <span className="text-[#F3EFEA] font-semibold">
+                    {abResult.verdict.routingRecommendation}
+                  </span>
+                  <div className="flex items-center gap-1.5">
                     {(['modelA', 'tie', 'modelB'] as const).map((vote) => (
                       <button
                         key={vote}
                         onClick={() => setUserVote(vote)}
-                        className={`px-3.5 py-1.5 rounded-xl text-xs border transition-colors cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
                           userVote === vote
-                            ? 'bg-[#E84D1C] dark:bg-[#FF5C28] text-white border-transparent font-bold pulse-confirm'
+                            ? 'bg-[#E84D1C] text-white border-transparent font-bold'
                             : 'border-white/15 text-[#F3EFEA] hover:border-[#FF5C28]'
                         }`}
                       >
-                        {vote === 'modelA' ? 'Model A Won' : vote === 'tie' ? 'Tie / Parity' : 'Model B Won'}
+                        {vote === 'modelA' ? 'Model A' : vote === 'tie' ? 'Tie' : 'Model B'}
                       </button>
                     ))}
                   </div>
@@ -726,142 +736,60 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 border-y editorial-hairline divide-y lg:divide-y-0 lg:divide-x editorial-hairline">
-                {/* Model A Column */}
-                <div className="py-6 lg:pr-8 space-y-4 flex flex-col justify-between">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between pb-3 border-b editorial-hairline">
-                      <div>
-                        <h4 className="typo-h2">Model A · {abResult.modelA.modelName}</h4>
-                        <span
-                          className={`tag-transparent text-[11px] font-mono mt-1 inline-block font-semibold ${getTierTextColor(
-                            abResult.modelA.tier
-                          )}`}
+                {[
+                  { res: abResult.modelA, label: 'Model A', cp: copiedA, setCp: setCopiedA, pad: 'lg:pr-5' },
+                  { res: abResult.modelB, label: 'Model B', cp: copiedB, setCp: setCopiedB, pad: 'lg:pl-5' },
+                ].map(({ res, label, cp, setCp, pad }) => (
+                  <div key={label} className={`py-4 ${pad} space-y-3 flex flex-col justify-between`}>
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between pb-2 border-b editorial-hairline">
+                        <div>
+                          <h4 className="text-sm font-bold text-[#121417] dark:text-[#F3EFEA]">
+                            {label} &middot; {res.modelName}
+                          </h4>
+                          <span className={`text-[11px] font-mono font-semibold ${getTierTextColor(res.tier)}`}>
+                            {res.tier === 'local' ? 'Local Edge ($0.00)' : res.tier.replace('_', ' ')}
+                          </span>
+                        </div>
+                        <button
+                          onClick={() => {
+                            navigator.clipboard.writeText(res.output);
+                            setCp(true);
+                            setTimeout(() => setCp(false), 1800);
+                          }}
+                          className="text-xs font-mono text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer flex items-center gap-1"
                         >
-                          {abResult.modelA.tier === 'local'
-                            ? 'Local Edge ($0.00)'
-                            : abResult.modelA.tier.replace('_', ' ')}
-                        </span>
+                          {cp ? <Check className="w-3 h-3 text-[#E84D1C]" /> : <Copy className="w-3 h-3" />}
+                          <span>{cp ? 'Copied' : 'Copy'}</span>
+                        </button>
                       </div>
 
-                      <button
-                        onClick={() => {
-                          navigator.clipboard.writeText(abResult.modelA.output);
-                          setCopiedA(true);
-                          setTimeout(() => setCopiedA(false), 2000);
-                        }}
-                        className="tag-transparent text-xs font-mono text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer flex items-center gap-1"
-                      >
-                        <span key={copiedA ? 'a-ok' : 'a-cp'} className="icon-crossfade inline-flex">
-                          {copiedA ? (
-                            <Check className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28]" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </span>
-                        <span>{copiedA ? 'Copied' : 'Copy'}</span>
-                      </button>
-                    </div>
-
-                    <div className="font-mono text-[13px] text-[#121417] dark:text-[#F3EFEA] leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto">
-                      {abResult.modelA.output}
-                    </div>
-                  </div>
-
-                  <div className="pt-3 border-t editorial-hairline">
-                    <div className="grid grid-cols-3 divide-x editorial-hairline text-center text-[13px] font-mono">
-                      <div className="py-1 px-2">
-                        <div className="typo-label">Latency</div>
-                        <div className="font-semibold text-[#121417] dark:text-[#F3EFEA] mt-0.5">
-                          {abResult.modelA.latencyMs}ms
-                        </div>
-                      </div>
-                      <div className="py-1 px-2">
-                        <div className="typo-label">Tokens</div>
-                        <div className="font-semibold text-[#121417] dark:text-[#F3EFEA] mt-0.5">
-                          {abResult.modelA.tokens.total}
-                        </div>
-                      </div>
-                      <div className="py-1 px-2">
-                        <div className="typo-label">Cost</div>
-                        <div className="font-bold text-[#E84D1C] dark:text-[#FF5C28] mt-0.5">
-                          {formatUsd(abResult.modelA.cost)}
-                        </div>
+                      <div className="font-mono text-xs text-[#121417] dark:text-[#F3EFEA] leading-relaxed whitespace-pre-wrap">
+                        {res.output}
                       </div>
                     </div>
-                  </div>
-                </div>
 
-                {/* Model B Column */}
-                <div className="py-6 lg:pl-8 space-y-4 flex flex-col justify-between">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between pb-3 border-b editorial-hairline">
+                    <div className="pt-2.5 border-t editorial-hairline grid grid-cols-3 divide-x editorial-hairline text-center text-xs font-mono">
                       <div>
-                        <h4 className="typo-h2">Model B · {abResult.modelB.modelName}</h4>
-                        <span
-                          className={`tag-transparent text-[11px] font-mono mt-1 inline-block font-semibold ${getTierTextColor(
-                            abResult.modelB.tier
-                          )}`}
-                        >
-                          {abResult.modelB.tier === 'local'
-                            ? 'Local Edge ($0.00)'
-                            : abResult.modelB.tier.replace('_', ' ')}
-                        </span>
-                      </div>
-
-                      <button
-                        onClick={() => {
-                          navigator.clipboard.writeText(abResult.modelB.output);
-                          setCopiedB(true);
-                          setTimeout(() => setCopiedB(false), 2000);
-                        }}
-                        className="tag-transparent text-xs font-mono text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer flex items-center gap-1"
-                      >
-                        <span key={copiedB ? 'b-ok' : 'b-cp'} className="icon-crossfade inline-flex">
-                          {copiedB ? (
-                            <Check className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28]" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </span>
-                        <span>{copiedB ? 'Copied' : 'Copy'}</span>
-                      </button>
-                    </div>
-
-                    <div className="font-mono text-[13px] text-[#121417] dark:text-[#F3EFEA] leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto">
-                      {abResult.modelB.output}
-                    </div>
-                  </div>
-
-                  <div className="pt-3 border-t editorial-hairline">
-                    <div className="grid grid-cols-3 divide-x editorial-hairline text-center text-[13px] font-mono">
-                      <div className="py-1 px-2">
                         <div className="typo-label">Latency</div>
-                        <div className="font-semibold text-[#121417] dark:text-[#F3EFEA] mt-0.5">
-                          {abResult.modelB.latencyMs}ms
-                        </div>
+                        <div className="font-semibold text-[#121417] dark:text-[#F3EFEA]">{res.latencyMs}ms</div>
                       </div>
-                      <div className="py-1 px-2">
+                      <div>
                         <div className="typo-label">Tokens</div>
-                        <div className="font-semibold text-[#121417] dark:text-[#F3EFEA] mt-0.5">
-                          {abResult.modelB.tokens.total}
-                        </div>
+                        <div className="font-semibold text-[#121417] dark:text-[#F3EFEA]">{res.tokens.total}</div>
                       </div>
-                      <div className="py-1 px-2">
+                      <div>
                         <div className="typo-label">Cost</div>
-                        <div className="font-bold text-[#121417] dark:text-[#F3EFEA] mt-0.5">
-                          {formatUsd(abResult.modelB.cost)}
-                        </div>
+                        <div className="font-bold text-[#E84D1C] dark:text-[#FF5C28]">{formatUsd(res.cost)}</div>
                       </div>
                     </div>
                   </div>
-                </div>
+                ))}
               </div>
             </div>
           )}
         </div>
       )}
-
-      {onNavigate && <BottomNextStep currentTab="benchmarks" onNavigate={onNavigate} />}
     </div>
   );
 };

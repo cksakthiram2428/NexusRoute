@@ -285,12 +285,14 @@ export function buildMetricsSummary(allTraces: ExecutionTrace[]): SystemMetrics 
 
   let totalLatency = 0;
   let totalComplexity = 0;
+  let totalRetention = 0;
   let overriddenCount = 0;
   let ruleMatchedCount = 0;
 
   allTraces.forEach((t) => {
     totalLatency += t.totalLatencyMs;
-    totalComplexity += t.routingAnalysis.overallComplexity;
+    const complexity = t.routingAnalysis.overallComplexity;
+    totalComplexity += complexity;
     if (t.isOverridden) overriddenCount++;
     if (t.matchedRuleId || t.routingAnalysis.matchedRuleId) ruleMatchedCount++;
 
@@ -299,6 +301,13 @@ export function buildMetricsSummary(allTraces: ExecutionTrace[]): SystemMetrics 
     if (tierCounts[tier] !== undefined) {
       tierCounts[tier]++;
     }
+
+    const capability = activeSpec?.reasoningCapability ?? (t.selectedModelId === 'multi-part-routed' ? 96 : 85);
+    const traceRetention =
+      complexity <= capability
+        ? 100
+        : Math.max(55, 100 - (complexity - capability) * 0.8);
+    totalRetention += traceRetention;
   });
 
   return {
@@ -309,7 +318,8 @@ export function buildMetricsSummary(allTraces: ExecutionTrace[]): SystemMetrics 
     overallCostReductionPercent,
     averageLatencyMs: totalRequests > 0 ? Math.round(totalLatency / totalRequests) : 0,
     averageComplexityScore: totalRequests > 0 ? Math.round(totalComplexity / totalRequests) : 0,
-    averageQualityRetention: 98.6,
+    averageQualityRetention:
+      totalRequests > 0 ? Number((totalRetention / totalRequests).toFixed(1)) : 0,
     overriddenCount,
     ruleMatchedCount,
     tierDistribution: tierCounts,

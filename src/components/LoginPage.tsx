@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import { Button as GlisseButton } from 'glisse';
 import { ActiveTab } from './Header';
-import { TopPanelBar, BottomNextStep } from './PanelNavigation';
 import { LayeredRevealCurtain } from './LayeredRevealCurtain';
 import { authFetch } from '../lib/firebase';
 
@@ -100,57 +99,51 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   if (currentUser) {
     return (
-      <div className="w-full space-y-8">
-        <TopPanelBar currentTab="login" onNavigate={onNavigate} />
-
-        <LayeredRevealCurtain className="space-y-8">
-          {/* Editorial Session Header */}
+      <div className="w-full space-y-5">
+        <LayeredRevealCurtain className="space-y-5">
+          {/* Compact Session Header */}
           <div
             data-curtain-item
-            className="pb-6 border-b editorial-hairline flex flex-col lg:flex-row lg:items-end justify-between gap-6"
+            className="pb-3.5 border-b editorial-hairline flex flex-col lg:flex-row lg:items-center justify-between gap-4"
           >
-            <div className="flex items-start gap-4 min-w-0">
+            <div className="flex items-center gap-3.5 min-w-0">
               {currentUser.avatarUrl && (
                 <img
                   src={currentUser.avatarUrl}
                   alt={currentUser.name}
-                  className="w-14 h-14 rounded-2xl object-cover shrink-0 border editorial-hairline"
+                  className="w-11 h-11 rounded-xl object-cover shrink-0 border editorial-hairline"
                   referrerPolicy="no-referrer"
                 />
               )}
-              <div className="space-y-2 min-w-0">
-                <div className="typo-overline">10 / Verified Google Workspace Session</div>
-                <h1 className="typo-h1 truncate">{currentUser.name}</h1>
-                <p className="typo-lead">
-                  {currentUser.role} ·{' '}
-                  <strong className="text-[#121417] dark:text-[#F3EFEA] font-semibold">
-                    {currentUser.organization}
-                  </strong>{' '}
-                  <span className="font-mono text-xs text-[#585B60] dark:text-[#989690] ml-1">
-                    ({currentUser.email})
+              <div className="min-w-0">
+                <div className="typo-overline">Verified Google Workspace Session</div>
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  <h2 className="typo-h2 truncate">{currentUser.name}</h2>
+                  <span className="font-mono text-[11px] text-[#585B60] dark:text-[#989690]">
+                    {currentUser.role} &middot; {currentUser.organization} ({currentUser.email})
                   </span>
-                </p>
+                </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-3 flex-wrap glisse-shell shrink-0">
+            <div className="flex items-center gap-2.5 flex-wrap glisse-shell shrink-0">
               <GlisseButton
                 variant="filled"
-                size="md"
+                size="sm"
                 tint="#E84D1C"
                 onClick={() => onNavigate('console')}
-                className="tactile-press !min-h-[44px] !px-5 !py-2.5 !h-auto !text-[13px] !font-semibold !text-white cursor-pointer whitespace-nowrap"
+                className="tactile-press !min-h-[36px] !px-4 !py-1.5 !h-auto !text-[12px] !font-semibold !text-white cursor-pointer whitespace-nowrap"
               >
-                <span className="flex items-center gap-2">
-                  <span>Open Router Console</span>
-                  <ArrowRight className="w-4 h-4" />
+                <span className="flex items-center gap-1.5">
+                  <span>Open Console</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </span>
               </GlisseButton>
 
               <button
                 type="button"
                 onClick={() => onLogout()}
-                className="tactile-press inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl border editorial-hairline hover:border-[#E84D1C]/60 text-[#121417] dark:text-[#F3EFEA] text-[13px] font-mono transition-colors cursor-pointer whitespace-nowrap"
+                className="tactile-press inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl border editorial-hairline hover:border-[#E84D1C]/60 text-[#121417] dark:text-[#F3EFEA] text-[12px] font-mono transition-colors cursor-pointer whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Sign Out</span>
@@ -158,57 +151,55 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </div>
           </div>
 
-          {/* Two-Column Flat Split: Workspace Identity Form + Gateway Key Stage */}
-          <div data-curtain-item className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Workspace Profile Settings */}
+          {/* Two-Column Split: Workspace Identity Form + Gateway Key */}
+          <div data-curtain-item className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             <form
               onSubmit={handleSaveProfile}
-              className="lg:col-span-6 pb-6 lg:pb-0 lg:pr-8 border-b lg:border-b-0 lg:border-r editorial-hairline space-y-5"
+              className="lg:col-span-6 panel-surface rounded-[20px] p-5 flex flex-col justify-between space-y-4"
             >
-              <div className="space-y-1">
+              <div className="space-y-3">
                 <div className="typo-label">Workspace Organization Profile</div>
-                <h2 className="typo-h2">Team & Governance Metadata</h2>
-              </div>
 
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <label className="block text-[13px] font-medium text-[#121417] dark:text-[#F3EFEA]">
-                    Organization Name
-                  </label>
-                  <div className="relative">
-                    <Building className="w-4 h-4 text-[#585B60] dark:text-[#989690] absolute left-3.5 top-3" />
-                    <input
-                      type="text"
-                      value={org}
-                      onChange={(e) => setOrg(e.target.value)}
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl panel-input text-sm font-sans focus:outline-none focus:border-[#E84D1C]"
-                    />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="block text-[12px] font-medium text-[#121417] dark:text-[#F3EFEA]">
+                      Organization Name
+                    </label>
+                    <div className="relative">
+                      <Building className="w-3.5 h-3.5 text-[#585B60] dark:text-[#989690] absolute left-3 top-2.5" />
+                      <input
+                        type="text"
+                        value={org}
+                        onChange={(e) => setOrg(e.target.value)}
+                        className="w-full pl-9 pr-3 py-2 rounded-xl panel-input text-[13px] font-sans focus:outline-none focus:border-[#E84D1C]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[12px] font-medium text-[#121417] dark:text-[#F3EFEA]">
+                      Engineering Role
+                    </label>
+                    <div className="relative">
+                      <UserCheck className="w-3.5 h-3.5 text-[#585B60] dark:text-[#989690] absolute left-3 top-2.5" />
+                      <input
+                        type="text"
+                        value={role}
+                        onChange={(e) => setRole(e.target.value)}
+                        className="w-full pl-9 pr-3 py-2 rounded-xl panel-input text-[13px] font-sans focus:outline-none focus:border-[#E84D1C]"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="block text-[13px] font-medium text-[#121417] dark:text-[#F3EFEA]">
-                    Engineering Role
-                  </label>
-                  <div className="relative">
-                    <UserCheck className="w-4 h-4 text-[#585B60] dark:text-[#989690] absolute left-3.5 top-3" />
-                    <input
-                      type="text"
-                      value={role}
-                      onChange={(e) => setRole(e.target.value)}
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl panel-input text-sm font-sans focus:outline-none focus:border-[#E84D1C]"
-                    />
-                  </div>
-                </div>
+                {authError && (
+                  <div className="text-[12px] text-[#E84D1C] font-medium">{authError}</div>
+                )}
               </div>
 
-              {authError && (
-                <div className="text-[13px] text-[#E84D1C] font-medium">{authError}</div>
-              )}
-
-              <div className="flex items-center justify-between pt-2 glisse-shell">
-                <span className="text-xs font-mono text-[#585B60] dark:text-[#989690]">
-                  Monthly Guardrail Budget: ${currentUser.monthlyBudgetUsd.toLocaleString()}
+              <div className="flex items-center justify-between pt-2 border-t editorial-hairline glisse-shell">
+                <span className="text-[11px] font-mono text-[#585B60] dark:text-[#989690] tabular-nums">
+                  Budget Cap: ${currentUser.monthlyBudgetUsd.toLocaleString()}/mo
                 </span>
                 <GlisseButton
                   type="submit"
@@ -216,7 +207,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   size="sm"
                   tint="#121417"
                   loading={isSavingProfile}
-                  className={`tactile-press !min-h-[40px] !px-5 !py-2 !h-auto !text-xs !font-semibold !text-[#F3EFEA] dark:!bg-[#F3EFEA] dark:!text-[#121417] cursor-pointer ${
+                  className={`tactile-press !min-h-[34px] !px-4 !py-1.5 !h-auto !text-[12px] !font-semibold !text-[#F3EFEA] dark:!bg-[#F3EFEA] dark:!text-[#121417] cursor-pointer ${
                     profileSaved ? 'pulse-confirm' : ''
                   }`}
                 >
@@ -225,19 +216,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </div>
             </form>
 
-            {/* Enterprise Proxy API Key (Obsidian Focal Stage) */}
-            <div className="lg:col-span-6 obsidian-stage rounded-[28px] p-7 sm:p-8 space-y-5">
+            {/* Enterprise Proxy API Key */}
+            <div className="lg:col-span-6 obsidian-stage rounded-[20px] p-5 flex flex-col justify-between space-y-3">
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <span className="text-xs font-mono uppercase tracking-[0.16em] text-[#FF5C28] flex items-center gap-2 font-semibold">
-                  <Key className="w-4 h-4" />
+                <span className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#FF5C28] flex items-center gap-1.5 font-semibold">
+                  <Key className="w-3.5 h-3.5" />
                   Enterprise Proxy Key
                 </span>
-                <span className="tag-transparent text-xs font-mono text-[#D6D2CC]">
+                <span className="tag-transparent text-[11px] font-mono text-[#D6D2CC]">
                   Tier: {currentUser.tier}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between bg-white/[0.06] border border-white/12 rounded-xl px-4 py-3 text-sm font-mono text-white">
+              <div className="flex items-center justify-between bg-white/[0.06] border border-white/12 rounded-xl px-3.5 py-2.5 text-[12px] font-mono text-white">
                 <span className="truncate mr-3">{currentUser.apiKey}</span>
                 <button
                   type="button"
@@ -246,161 +237,157 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     setCopiedKey(true);
                     setTimeout(() => setCopiedKey(false), 2000);
                   }}
-                  className="text-[#D6D2CC] hover:text-white cursor-pointer flex items-center gap-1.5 shrink-0 text-xs"
+                  className="text-[#D6D2CC] hover:text-white cursor-pointer flex items-center gap-1 shrink-0 text-[11px]"
                 >
                   <span key={copiedKey ? 'k-ok' : 'k-cp'} className="icon-crossfade inline-flex">
                     {copiedKey ? (
-                      <Check className="w-4 h-4 text-[#FF5C28]" />
+                      <Check className="w-3.5 h-3.5 text-[#FF5C28]" />
                     ) : (
-                      <Copy className="w-4 h-4" />
+                      <Copy className="w-3.5 h-3.5" />
                     )}
                   </span>
                   <span>{copiedKey ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
 
-              <p className="text-[13px] text-[#D6D2CC] leading-relaxed">
-                Pass your verified session token with gateway SDK calls to authenticate requests across edge, lite, and flagship inference tiers.
+              <p className="text-[12px] text-[#D6D2CC] leading-relaxed">
+                Include your session token in gateway SDK requests across edge, lite, and flagship tiers.
               </p>
             </div>
           </div>
 
-          {/* Unboxed Architectural Gateway Dispatch Topology */}
+          {/* Gateway Dispatch Topology */}
           <div
             data-curtain-item
-            className="surface-concrete rounded-[28px] border editorial-hairline p-6 sm:p-8 space-y-6"
+            className="surface-concrete rounded-[20px] border editorial-hairline p-5 space-y-4"
           >
-            <div className="flex items-center justify-between flex-wrap gap-3 pb-4 border-b editorial-hairline">
-              <div className="flex items-center gap-2.5">
+            <div className="flex items-center justify-between flex-wrap gap-2 pb-2.5 border-b editorial-hairline">
+              <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
                 <h2 className="typo-h2">
-                  Gateway Dispatch Topology · {currentUser.organization}
+                  Gateway Topology &middot; {currentUser.organization}
                 </h2>
               </div>
-              <span className="typo-label text-[#E84D1C]">Zero-Egress Verified</span>
+              <span className="typo-label text-[#E84D1C]">Active Session</span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x editorial-hairline">
-              <div className="py-4 md:pr-6 flex items-center gap-4">
-                <div className="w-12 h-12 rounded-2xl panel-surface border editorial-hairline flex items-center justify-center text-[#121417] dark:text-[#F3EFEA] shrink-0">
-                  <Cpu className="w-6 h-6" />
+              <div className="py-2 md:pr-4 flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl panel-surface border editorial-hairline flex items-center justify-center text-[#121417] dark:text-[#F3EFEA] shrink-0">
+                  <Cpu className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#585B60] dark:text-[#989690]">
-                    01 · Ingress
+                  <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#585B60] dark:text-[#989690]">
+                    01 &middot; Ingress
                   </div>
-                  <div className="font-display text-base font-bold text-[#121417] dark:text-[#F3EFEA]">
+                  <div className="font-display text-sm font-bold text-[#121417] dark:text-[#F3EFEA]">
                     Client SDK
                   </div>
-                  <div className="text-[13px] text-[#585B60] dark:text-[#989690]">
-                    PII scrubbed before dispatch
+                  <div className="text-[11px] text-[#585B60] dark:text-[#989690]">
+                    PII scrubbed pre-dispatch
                   </div>
                 </div>
               </div>
 
-              <div className="py-4 md:px-6 flex items-center gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-[#E84D1C] dark:bg-[#FF5C28] text-white flex items-center justify-center shrink-0">
-                  <Zap className="w-6 h-6" />
+              <div className="py-2 md:px-4 flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#E84D1C] dark:bg-[#FF5C28] text-white flex items-center justify-center shrink-0">
+                  <Zap className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#E84D1C]">
-                    02 · Classifier
+                  <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#E84D1C]">
+                    02 &middot; Classifier
                   </div>
-                  <div className="font-display text-base font-bold text-[#121417] dark:text-[#F3EFEA]">
+                  <div className="font-display text-sm font-bold text-[#121417] dark:text-[#F3EFEA]">
                     NexusRoute Engine
                   </div>
-                  <div className="text-[13px] text-[#585B60] dark:text-[#989690]">
-                    Sub-task splitting & scoring
+                  <div className="text-[11px] text-[#585B60] dark:text-[#989690]">
+                    Sub-task splitting &amp; scoring
                   </div>
                 </div>
               </div>
 
-              <div className="py-4 md:pl-6 flex items-center gap-4">
-                <div className="w-12 h-12 rounded-2xl obsidian-stage flex items-center justify-center text-[#FF5C28] shrink-0">
-                  <ShieldCheck className="w-6 h-6" />
+              <div className="py-2 md:pl-4 flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl obsidian-stage flex items-center justify-center text-[#FF5C28] shrink-0">
+                  <ShieldCheck className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#585B60] dark:text-[#989690]">
-                    03 · Dispatch Mesh
+                  <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#585B60] dark:text-[#989690]">
+                    03 &middot; Dispatch Mesh
                   </div>
-                  <div className="font-display text-base font-bold text-[#121417] dark:text-[#F3EFEA]">
-                    Edge · Lite · Pro
+                  <div className="font-display text-sm font-bold text-[#121417] dark:text-[#F3EFEA]">
+                    Edge &middot; Lite &middot; Pro
                   </div>
-                  <div className="text-[13px] text-[#585B60] dark:text-[#989690]">
-                    Up to 68.4% net spend reduction
+                  <div className="text-[11px] text-[#585B60] dark:text-[#989690]">
+                    Policy-scored tier execution
                   </div>
                 </div>
               </div>
             </div>
           </div>
         </LayeredRevealCurtain>
-
-        <BottomNextStep currentTab="login" onNavigate={onNavigate} />
       </div>
     );
   }
 
   return (
-    <div className="w-full space-y-8">
-      <TopPanelBar currentTab="login" onNavigate={onNavigate} />
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 py-4 items-stretch">
-        <div className="lg:col-span-7 flex flex-col justify-between pb-6 lg:pb-0 lg:pr-8 border-b lg:border-b-0 lg:border-r editorial-hairline space-y-6">
-          <div className="space-y-4">
-            <div className="typo-overline">10 / Google Workspace Authentication</div>
-            <h1 className="typo-h1">Sign in to NexusRoute</h1>
-            <p className="typo-lead max-w-xl">
-              Authenticate with Google to access persistent routing policies, request audit logs, Document & Agent Studio workspaces, and live LPU architecture copilot sessions.
+    <div className="w-full py-2">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div className="lg:col-span-7 panel-surface rounded-[22px] p-6 flex flex-col justify-between space-y-5">
+          <div className="space-y-3">
+            <div className="typo-overline">Google Workspace Authentication</div>
+            <h2 className="typo-h1">Sign in to NexusRoute</h2>
+            <p className="typo-body text-[#585B60] dark:text-[#989690] max-w-xl">
+              Authenticate with Google to access persistent routing policies, request audit logs, Document &amp; Agent Studio, and live copilot sessions.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 border-t editorial-hairline">
-            <div className="space-y-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t editorial-hairline">
+            <div className="space-y-1">
               <div className="typo-label">Single Sign-On</div>
-              <div className="font-display text-sm font-bold text-[#121417] dark:text-[#F3EFEA]">
+              <div className="font-display text-[13px] font-bold text-[#121417] dark:text-[#F3EFEA]">
                 Passwordless Google Auth
               </div>
-              <p className="text-[13px] text-[#585B60] dark:text-[#989690]">
-                Cryptographic ID token checks on every protected route.
+              <p className="text-[12px] text-[#585B60] dark:text-[#989690]">
+                Cryptographic ID token verification per request.
               </p>
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <div className="typo-label">Zero-Egress Ready</div>
-              <div className="font-display text-sm font-bold text-[#121417] dark:text-[#F3EFEA]">
+              <div className="font-display text-[13px] font-bold text-[#121417] dark:text-[#F3EFEA]">
                 Private Document Vault
               </div>
-              <p className="text-[13px] text-[#585B60] dark:text-[#989690]">
-                Upload spreadsheets & handbooks with deterministic PII locks.
+              <p className="text-[12px] text-[#585B60] dark:text-[#989690]">
+                Upload spreadsheets &amp; docs with local PII locks.
               </p>
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <div className="typo-label">Audit Ledger</div>
-              <div className="font-display text-sm font-bold text-[#121417] dark:text-[#F3EFEA]">
-                Manual Trace Overrides
+              <div className="font-display text-[13px] font-bold text-[#121417] dark:text-[#F3EFEA]">
+                Trace Overrides
               </div>
-              <p className="text-[13px] text-[#585B60] dark:text-[#989690]">
-                Promote single trace overrides directly into priority-1 rules.
+              <p className="text-[12px] text-[#585B60] dark:text-[#989690]">
+                Promote single overrides into priority-1 rules.
               </p>
             </div>
           </div>
         </div>
 
-        <div className="lg:col-span-5 obsidian-stage rounded-[28px] p-8 sm:p-10 flex flex-col justify-between space-y-8">
-          <div className="space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-[#E84D1C]/15 border border-[#E84D1C]/35 text-[#FF5C28] flex items-center justify-center">
-              <ShieldCheck className="w-6 h-6" />
+        <div className="lg:col-span-5 obsidian-stage rounded-[22px] p-6 flex flex-col justify-between space-y-5">
+          <div className="space-y-2.5">
+            <div className="w-10 h-10 rounded-xl bg-[#E84D1C]/15 border border-[#E84D1C]/35 text-[#FF5C28] flex items-center justify-center">
+              <ShieldCheck className="w-5 h-5" />
             </div>
-            <h2 className="font-display text-2xl font-bold text-white tracking-tight">
-              Continue with Google Enterprise
+            <h2 className="font-display text-xl font-bold text-white tracking-tight">
+              Continue with Google
             </h2>
-            <p className="text-sm text-[#D6D2CC] leading-relaxed">
-              Your routing thresholds, custom rules, and execution history sync automatically under your verified Google profile.
+            <p className="text-[13px] text-[#D6D2CC] leading-relaxed">
+              Your routing thresholds, custom rules, and execution traces sync under your verified Google profile.
             </p>
           </div>
 
-          <div className="space-y-4 glisse-shell">
+          <div className="space-y-3 glisse-shell">
             {authError && (
-              <div className="p-3 rounded-xl bg-[#E84D1C]/15 border border-[#E84D1C]/40 text-xs text-[#FF8A65]">
+              <div className="p-2.5 rounded-xl bg-[#E84D1C]/15 border border-[#E84D1C]/40 text-xs text-[#FF8A65]">
                 {authError}
               </div>
             )}
@@ -412,9 +399,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               onClick={handleGoogleLogin}
               disabled={isLoading}
               loading={isLoading}
-              className="tactile-press w-full !min-h-[48px] !px-6 !py-3 !h-auto !text-sm !font-semibold !text-white cursor-pointer"
+              className="tactile-press w-full !min-h-[42px] !px-5 !py-2.5 !h-auto !text-[13px] !font-semibold !text-white cursor-pointer"
             >
-              <span className="flex items-center justify-center gap-2.5">
+              <span className="flex items-center justify-center gap-2">
                 <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path
                     fill="#FFFFFF"

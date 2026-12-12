@@ -783,24 +783,29 @@ app.post('/api/benchmark/run', optionalAuth, async (req: AuthRequest, res) => {
       const outTokens = 120;
 
       // 1. Always Flagship Run
+      const fSpec = SUPPORTED_MODELS.find((m) => m.id === FLAGSHIP_MODEL_ID);
       const fCost = calculateCost(FLAGSHIP_MODEL_ID, inputTokens, outTokens);
       const fAccuracy = 1.0; // Flagship gold standard
-      const fLatency = Math.floor(900 + Math.random() * 600);
+      const fLatency = (fSpec?.latencyAvgMs ?? 1450) + Math.round(item.complexity * 1.5);
 
       // 2. Always Local Run
+      const lSpec = SUPPORTED_MODELS.find((m) => m.id === DEFAULT_LOCAL_MODEL_ID);
       const lCost = 0.0;
-      // Local performs 100% on extraction/formatting, ~50% on GSM8K/deep reasoning
       const lAccuracy = item.expectedCategory === 'text_extraction' || item.expectedCategory === 'data_formatting' || item.expectedCategory === 'classification_sentiment' ? 1.0 : item.complexity > 70 ? 0.33 : 0.75;
-      const lLatency = Math.floor(110 + Math.random() * 90);
+      const lLatency = (lSpec?.latencyAvgMs ?? 120) + Math.round(inputTokens * 0.4);
 
       // 3. NexusRoute Intelligent Routing
       const analysis = analyzeComplexity(item.question, activePolicy);
       const routedModelId = analysis.recommendedModelId;
       const routedTier = analysis.recommendedModelTier;
+      const rSpec = SUPPORTED_MODELS.find((m) => m.id === routedModelId);
       const rCost = calculateCost(routedModelId, inputTokens, outTokens);
-      const rLatency = routedTier === 'local' ? lLatency : routedTier === 'cloud_lite' ? 320 : 1150;
+      const rLatency =
+        routedTier === 'local'
+          ? lLatency
+          : (rSpec?.latencyAvgMs ?? 310) + Math.round(item.complexity * 0.8);
 
-      // Routed accuracy: If task routed to appropriate tier, accuracy matches flagship!
+      // Routed accuracy: based on model tier matching item complexity
       let rAccuracy = 1.0;
       if (routedTier === 'local' && item.complexity > 75) {
         rAccuracy = 0.5;

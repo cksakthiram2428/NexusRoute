@@ -141,60 +141,46 @@ export const TopPanelBar: React.FC<TopPanelBarProps> = ({ currentTab, onNavigate
   const currentMeta = TAB_ORDER[currentIndex] || TAB_ORDER[0];
   const prevTab = currentIndex > 0 ? TAB_ORDER[currentIndex - 1] : null;
   const nextTab = currentIndex < TAB_ORDER.length - 1 ? TAB_ORDER[currentIndex + 1] : null;
-  const progressPct = Math.round((currentMeta.stepNumber / TAB_ORDER.length) * 100);
 
   return (
-    <div className="relative w-full pb-4 border-b editorial-hairline flex items-center justify-between flex-wrap gap-3 transition-colors">
-      {/* Goal-Gradient & Zeigarnik Hairline Track */}
-      <div
-        aria-hidden="true"
-        className="absolute bottom-[-1px] left-0 h-[2px] bg-[#E84D1C] dark:bg-[#FF5C28] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
-        style={{ width: `${progressPct}%` }}
-      />
-
-      {/* Flat Editorial Breadcrumb & Borderless Index Tag */}
-      <div className="flex items-center gap-2.5 text-[13px] font-mono min-w-0">
+    <div className="w-full pb-2 border-b editorial-hairline flex items-center justify-between gap-2 text-xs">
+      <div className="flex items-center gap-2 font-mono min-w-0">
         <button
           type="button"
           onClick={() => onNavigate('landing')}
-          className="tag-transparent tactile-press text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] flex items-center gap-1.5 min-h-[36px] cursor-pointer transition-colors shrink-0"
+          className="tag-transparent text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] flex items-center gap-1 cursor-pointer transition-colors shrink-0"
         >
-          <Home className="w-3.5 h-3.5" />
-          <span className="hidden xs:inline">Overview</span>
+          <Home className="w-3 h-3" />
+          <span>Overview</span>
         </button>
-        <span className="text-[#121417]/25 dark:text-[#F3EFEA]/25 shrink-0">/</span>
-        <span className="tag-transparent font-mono uppercase tracking-[0.14em] text-[#E84D1C] font-semibold shrink-0 tabular-nums text-xs">
-          {String(currentMeta.stepNumber).padStart(2, '0')} / {TAB_ORDER.length}
+        <span className="text-[#121417]/25 dark:text-[#F3EFEA]/25">/</span>
+        <span className="font-mono uppercase tracking-[0.12em] text-[#E84D1C] font-semibold tabular-nums text-[11px]">
+          {String(currentMeta.stepNumber).padStart(2, '0')}/{TAB_ORDER.length}
         </span>
-        <span className="text-[#121417]/25 dark:text-[#F3EFEA]/25 shrink-0 hidden sm:inline">·</span>
-        <span className="font-medium text-[#121417] dark:text-[#F3EFEA] truncate hidden sm:inline font-sans">
-          {currentMeta.label}
+        <span className="text-[#585B60] dark:text-[#989690] truncate hidden sm:inline font-sans">
+          · {currentMeta.label}
         </span>
       </div>
 
-      {/* Unboxed Borderless Prev + Crisp Next Step (Fitts + Anticipation) */}
-      <div className="flex items-center gap-5 shrink-0 ml-auto">
+      <div className="flex items-center gap-3 shrink-0 ml-auto font-mono text-[11px]">
         {prevTab && (
           <button
             type="button"
             onClick={() => onNavigate(prevTab.id)}
-            className="tag-transparent tactile-press group flex items-center gap-1 py-1.5 min-h-[36px] text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] text-xs font-mono transition-colors cursor-pointer whitespace-nowrap"
-            title={`Previous: ${prevTab.label}`}
+            className="tag-transparent flex items-center gap-1 text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer"
           >
-            <ChevronLeft className="w-3.5 h-3.5 transition-transform duration-200 group-hover:-translate-x-0.5" />
+            <ChevronLeft className="w-3 h-3" />
             <span className="hidden md:inline">{prevTab.shortLabel}</span>
           </button>
         )}
-
         {nextTab && (
           <button
             type="button"
             onClick={() => onNavigate(nextTab.id)}
-            className="tag-transparent tactile-press group flex items-center gap-1.5 py-1.5 min-h-[36px] text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] text-xs font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap"
-            title={`Next: ${nextTab.label}`}
+            className="tag-transparent flex items-center gap-1 text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] font-semibold cursor-pointer"
           >
             <span>Next: {nextTab.shortLabel}</span>
-            <ChevronRight className="w-3.5 h-3.5 text-[#E84D1C] transition-transform duration-200 group-hover:translate-x-0.5" />
+            <ChevronRight className="w-3 h-3 text-[#E84D1C]" />
           </button>
         )}
       </div>
@@ -212,33 +198,22 @@ export const BottomNextStep: React.FC<BottomNextStepProps> = ({ currentTab, onNa
   const nextTab = currentIndex < TAB_ORDER.length - 1 ? TAB_ORDER[currentIndex + 1] : TAB_ORDER[0];
 
   return (
-    <div className="w-full mt-10 obsidian-stage rounded-[28px] p-7 sm:p-9 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 transition-colors">
-      <div className="space-y-2 min-w-0 max-w-2xl">
-        <div className="tag-transparent text-[11px] font-mono text-[#FF5C28] uppercase tracking-[0.18em] tabular-nums">
-          Next Module · {String(nextTab.stepNumber).padStart(2, '0')} / {TAB_ORDER.length}
-        </div>
-        <h4 className="font-display text-2xl sm:text-[1.65rem] font-bold tracking-tight text-white leading-snug">
-          {nextTab.nextSuggestionTitle}
-        </h4>
-        <p className="text-sm text-[#D6D2CC] leading-relaxed">
-          {nextTab.nextSuggestionDesc}
-        </p>
-      </div>
-
-      <div className="w-full sm:w-auto shrink-0 glisse-shell">
-        <GlisseButton
-          variant="filled"
-          size="md"
-          tint="#E84D1C"
-          onClick={() => onNavigate(nextTab.id)}
-          className="tactile-press group w-full sm:w-auto !min-h-[46px] !px-6 !py-3 !h-auto !text-[13px] !font-semibold !text-white cursor-pointer"
-        >
-          <span className="flex items-center justify-center gap-2">
-            <span>Proceed to {nextTab.shortLabel}</span>
-            <ArrowRight className="w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-1" />
-          </span>
-        </GlisseButton>
-      </div>
+    <div className="w-full pt-3 border-t editorial-hairline flex items-center justify-between gap-3 text-xs">
+      <span className="font-mono text-[#585B60] dark:text-[#989690] truncate">
+        Next: <strong className="text-[#121417] dark:text-[#F3EFEA]">{nextTab.label}</strong>
+      </span>
+      <GlisseButton
+        variant="filled"
+        size="sm"
+        tint="#E84D1C"
+        onClick={() => onNavigate(nextTab.id)}
+        className="!px-3.5 !py-1.5 !h-auto !text-xs !font-semibold !text-white cursor-pointer shrink-0"
+      >
+        <span className="flex items-center gap-1.5">
+          <span>{nextTab.shortLabel}</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </span>
+      </GlisseButton>
     </div>
   );
 };
