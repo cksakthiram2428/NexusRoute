@@ -74,6 +74,29 @@ export interface ComplexitySignal {
   triggered: boolean;
 }
 
+export type RoutingRuleConditionType =
+  | 'keyword_match'
+  | 'regex'
+  | 'category'
+  | 'complexity_gte'
+  | 'complexity_lte'
+  | 'token_length_gt'
+  | 'pii_detected';
+
+export interface RoutingRule {
+  id: string;
+  name: string;
+  description?: string;
+  enabled: boolean;
+  priority: number;
+  conditionType: RoutingRuleConditionType;
+  conditionValue: string;
+  targetModelId: string;
+  reasonTemplate: string;
+  hitCount: number;
+  createdAt: string;
+}
+
 export interface RoutingAnalysis {
   overallComplexity: number; // 0 - 100
   isMultiPart: boolean;
@@ -83,8 +106,9 @@ export interface RoutingAnalysis {
   recommendedModelId: string;
   recommendedModelTier: ModelTier;
   routingPolicyMatched: string;
-  classifier?: string;
   routingRationale: string;
+  matchedRuleId?: string;
+  matchedRuleName?: string;
   confidenceScore: number; // 0 - 1
   estimatedInputTokens: number;
   estimatedOutputTokens: number;
@@ -96,16 +120,22 @@ export interface RoutingAnalysis {
 export interface ExecutionTrace {
   id: string;
   timestamp: string;
+  requestSource?: string;
   prompt: string;
   routingAnalysis: RoutingAnalysis;
   selectedModelId: string;
   isOverridden: boolean;
+  originalModelId?: string;
+  originalCost?: number;
   overrideModelId?: string;
-  sourcePipeline?: TraceSourcePipeline;
-  appliedRuleIds?: string[];
-  overrideHistory?: TraceOverride[];
+  overrideReason?: string;
+  overriddenBy?: string;
+  overriddenAt?: string;
+  matchedRuleId?: string;
+  matchedRuleName?: string;
   subTaskResults?: {
     subTaskId: string;
+    title?: string;
     modelId: string;
     output: string;
     latencyMs: number;
@@ -232,12 +262,13 @@ export interface ABComparisonResult {
 export interface RoutingPolicyConfig {
   preset: 'max_savings' | 'balanced' | 'quality_first' | 'custom';
   localThreshold: number; // complexity <= threshold goes to local (e.g. 35)
-  cloudLiteThreshold: number; // complexity <= threshold goes to cloud_lite (e.g. 70)
+  cloudLiteThreshold: number; // complexity <= threshold goes to cloud_lite (e.g. 72)
   enableAutoDecomposition: boolean;
   privacyStrictLocal: boolean;
   latencyBudgetMs: number;
   enableFallbackCascade: boolean;
   customOllamaUrl: string;
+  customRules: RoutingRule[];
 }
 
 export interface SystemMetrics {
@@ -247,7 +278,10 @@ export interface SystemMetrics {
   actualCostUsd: number;
   overallCostReductionPercent: number;
   averageLatencyMs: number;
-  averageQualityRetention: number | null;
+  averageComplexityScore: number;
+  averageQualityRetention: number;
+  overriddenCount: number;
+  ruleMatchedCount: number;
   tierDistribution: {
     local: number;
     cloud_lite: number;
@@ -257,72 +291,143 @@ export interface SystemMetrics {
   recentTraces: ExecutionTrace[];
 }
 
-// ============================================================================
-// Governance: Routing Rules Engine & Per-Request Overrides
-// ============================================================================
+export type DocumentSensitivity = 'public' | 'internal' | 'confidential_pii';
 
-export type TraceSourcePipeline =
-  | 'heuristic'
-  | 'onnx-neural'
-  | 'rule-engine'
-  | 'manual-override';
+export type StudioPrivacyMode = 'auto' | 'strict_local' | 'anonymize_cloud';
 
-export type RoutingDecisionType =
-  | 'force_local'
-  | 'force_cloud_lite'
-  | 'force_cloud_standard'
-  | 'force_flagship'
-  | 'block_prompt'
-  | 'boost_signal';
-
-export type RuleConditionField =
-  | 'prompt_contains'
-  | 'category'
-  | 'complexity'
-  | 'token_count'
-  | 'model_tier';
-
-export type RuleConditionOperator = 'equals' | 'contains' | 'gte' | 'lte' | 'gt' | 'lt';
-
-export interface RuleCondition {
-  field: RuleConditionField;
-  operator: RuleConditionOperator;
-  value: string | number;
+export interface PiiEntitySummary {
+  names: number;
+  rollIds: number;
+  emails: number;
+  phones: number;
+  ssns: number;
+  academicRows: number;
+  flaggedColumns: string[];
+  totalEntities: number;
 }
 
-export interface RuleAction {
-  type: RoutingDecisionType;
-  targetModelId?: string;
-  signalName?: string;
-  signalWeight?: number;
-  reason: string;
+export interface NumericColumnStat {
+  column: string;
+  count: number;
+  mean: number;
+  min: number;
+  max: number;
+  median: number;
+  passCount: number;
+  passRatePercent: number;
 }
 
-export interface RoutingRule {
+export interface ScoreBucket {
+  range: string;
+  count: number;
+}
+
+export interface SpreadsheetSummary {
+  sheetName: string;
+  sheetNames: string[];
+  headers: string[];
+  rowCount: number;
+  passThreshold: number;
+  scoreColumns: string[];
+  identifierColumns: string[];
+  overallMeanScore: number;
+  overallPassRatePercent: number;
+  atRiskCount: number;
+  columnStats: NumericColumnStat[];
+  distributionBuckets: ScoreBucket[];
+  anonymizedRows: Record<string, string | number>[];
+  rawRows: Record<string, string | number>[];
+  computedAt: string;
+}
+
+export interface StudioDocument {
   id: string;
   name: string;
-  description: string;
-  enabled: boolean;
-  priority: number; // lower number evaluates first
-  conditions: RuleCondition[];
-  actions: RuleAction[];
+  fileType: 'xlsx' | 'csv' | 'pdf' | 'docx' | 'txt';
+  mimeType: string;
+  sizeBytes: number;
+  sensitivity: DocumentSensitivity;
+  piiSummary: PiiEntitySummary;
+  localLock: boolean;
+  isSample: boolean;
+  pageOrRowCount: number;
+  chunkCount: number;
+  hasEmbeddings: boolean;
+  rawPreview: string;
+  sheetSummary?: SpreadsheetSummary;
   createdAt: string;
-  updatedAt: string;
-  createdBy: string;
 }
 
-export interface TraceOverride {
+export interface RetrievedChunk {
+  chunkId: string;
+  documentId: string;
+  chunkIndex: number;
+  locationLabel: string;
+  content: string;
+  redactedContent: string;
+  hasPii: boolean;
+  similarityScore: number;
+  matchMethod: 'hybrid_embedding_bm25' | 'local_bm25';
+}
+
+export interface RagQueryResult {
+  documentId: string;
+  documentName: string;
+  question: string;
+  answer: string;
+  privacyModeUsed: 'strict_local' | 'anonymized_cloud' | 'public_cloud';
+  maskedTokenCount: number;
+  citations: RetrievedChunk[];
+  trace: ExecutionTrace;
+}
+
+export interface ExcelQueryResult {
+  documentId: string;
+  documentName: string;
+  question: string;
+  answer: string;
+  privacyModeUsed: 'strict_local' | 'anonymized_cloud' | 'public_cloud';
+  maskedTokenCount: number;
+  deterministicFactsUsed: string[];
+  trace: ExecutionTrace;
+}
+
+export interface AgentStageResult {
+  stage: 'analyst' | 'mentor' | 'scheduler';
+  title: string;
+  roleDescription: string;
+  status: 'completed' | 'failed';
+  modelId: string;
+  modelTier: ModelTier;
+  complexityScore: number;
+  privacyPosture: 'zero_egress_local' | 'pii_anonymized_cloud' | 'public_cloud';
+  maskedTokenCount: number;
+  latencyMs: number;
+  cost: number;
+  baselineCost: number;
+  tokens: {
+    input: number;
+    output: number;
+    total: number;
+  };
+  output: string;
   traceId: string;
-  previousModelId: string;
-  overriddenModelId: string;
-  reason: string;
-  overriddenBy: string;
-  overriddenAt: string;
+  isOverridden?: boolean;
 }
 
-export interface RuleEvaluationResult {
-  analysis: RoutingAnalysis;
-  blocked: boolean;
-  blockReason?: string;
-  appliedRuleIds: string[];
+export interface AgentPipelineRun {
+  id: string;
+  documentId: string;
+  datasetName: string;
+  cohortFocus: string;
+  passThreshold: number;
+  privacyMode: StudioPrivacyMode;
+  status: 'completed' | 'failed';
+  stages: AgentStageResult[];
+  totalCost: number;
+  baselineCost: number;
+  costSavingsPercent: number;
+  totalLatencyMs: number;
+  createdAt: string;
 }
+

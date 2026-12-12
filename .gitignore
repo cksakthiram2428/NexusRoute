@@ -6,7 +6,3 @@ coverage/
 *.log
 .env*
 !.env.example
-nexusroute.db
-nexusroute.db-journal
-nexusroute.db-wal
-nexusroute.db-shm

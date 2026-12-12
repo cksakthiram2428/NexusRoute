@@ -2,37 +2,8 @@ import express from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import compression from 'compression';
-import { logger, requestLogger } from './src/lib/logger';
-import { buildConsentUrl, exchangeCodeForToken, fetchGoogleUserInfo, generateOAuthState } from './src/lib/oauth';
-import { issueState, consumeState } from './src/lib/oauthState';
-import { findOrCreateOAuthUser } from './src/lib/auth';
-import { initDistributedStore, hitRateLimit, sweepExpiredRateLimits, cacheGetAnalysis, cachePutAnalysis, distributedStoreStats } from './src/lib/distributedStore';
 import { GoogleGenAI } from '@google/genai';
-import { analyzeComplexity, applyRoutingRules, DEFAULT_ROUTING_POLICY } from './src/lib/classifier';
-import {
-  initAuthStore,
-  createUser,
-  authenticateUser,
-  createSession,
-  getUserForToken,
-  destroySession,
-  enforceMonthlyBudget,
-  addMonthlySpend,
-  getMonthlyBudgetStatus,
-  logRuleEvent,
-  listRuleEvents,
-} from './src/lib/auth';
-import {
-  loadShedder,
-  llmGate,
-  geminiBreaker,
-  groqBreaker,
-  getLoadStatus,
-} from './src/lib/loadManager';
-import { loadOrSeedRoutingRules, saveRuleToDb, deleteRuleFromDb } from './src/lib/rulesStore';
-import { loadOrSeedTraces, insertTrace, updateTrace } from './src/lib/tracesStore';
-import { analyzeRoutingWithONNX, initONNXClassifier } from './src/lib/onnx-classifier';
+import { analyzeComplexity, DEFAULT_ROUTING_POLICY } from './src/lib/classifier';
 import {
   calculateCost,
   DEFAULT_CLOUD_LITE_MODEL_ID,
@@ -44,18 +15,6 @@ import {
 } from './src/lib/pricing';
 import { BENCHMARK_DATASET } from './src/lib/benchmarkDataset';
 import {
-  asValidString,
-  asNumberInRange,
-  asEnum,
-  sanitizePolicyOverride,
-  sanitizeChatMessages,
-  sanitizeRuleConditions,
-  sanitizeRuleActions,
-  isKnownModelId,
-  MAX_PROMPT_LENGTH,
-  MAX_GROUND_TRUTH_LENGTH,
-} from './src/lib/validation';
-import {
   BenchmarkResult,
   BenchmarkSuiteSummary,
   ExecutionTrace,
@@ -65,92 +24,42 @@ import {
   SystemMetrics,
 } from './src/types/router';
 
+import {
+  getTraceByIdFromDb,
+  upsertTraceInDb,
+} from './src/server/db';
+import { registerStudioRoutes } from './src/server/studioRoutes';
+import {
+  preprocessForCloudInference,
+  rehydratePiiText,
+} from './src/lib/pii';
+import { optionalAuth, requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import {
+  getOrCreateUser,
+  getUserPolicyFromPg,
+  getUserTraceByIdPg,
+  incrementUserRuleHitInPg,
+  listUserTracesPg,
+  replaceUserRulesInPg,
+  saveUserPolicyToPg,
+  updateUserProfile,
+  upsertUserTracePg,
+} from './src/db/repository.ts';
+import {
+  buildMetricsSummary,
+  ensureUserSampleDocuments,
+  seedInitialTracesForUser,
+} from './src/server/workspaceSync.ts';
+
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '10mb' }));
 
-// gzip/deflate every response
-app.use(compression());
-
-// Correlation IDs + structured access logs
-app.use(requestLogger as any);
-
-// Fixed-window rate limiting backed by the persistent store (survives restarts).
-// Loopback sources (the dev preview proxy's health probes) bypass the strict
-// auth limiter — they are trusted local traffic; external clients are not.
-function isLoopback(ip?: string): boolean {
-  if (!ip) return false;
-  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1' || ip.startsWith('127.') || ip.startsWith('::ffff:127.');
-}
-
-function createRateLimiter({ windowMs, max, message, bucket, exemptLoopback = false }: { windowMs: number; max: number; message?: string; bucket: string; exemptLoopback?: boolean }) {
-  return async (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    if (exemptLoopback && isLoopback(req.ip || req.socket.remoteAddress)) {
-      return next();
-    }
-    const key = req.ip || req.socket.remoteAddress || 'unknown';
-    try {
-      const result = await hitRateLimit(key, bucket, max, windowMs);
-      if (!result.allowed) {
-        res.set('Retry-After', String(result.retryAfterSeconds));
-        return res.status(429).json({ error: message || 'Too many requests. Please try again later.' });
-      }
-      next();
-    } catch (err) {
-      logger.error({ err }, 'rate limiter failed');
-      next();
-    }
-  };
-}
-
-// Broad API limiter: 600 requests per IP per 15 minutes
-const apiLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 600, bucket: 'api' });
-// Strict auth limiter: 5 attempts per IP per 15 minutes
-const authLimiter = createRateLimiter({
-  windowMs: 15 * 60_000,
-  max: 5,
-  message: 'Too many authentication attempts. Try again in 15 minutes.',
-  bucket: 'auth',
-  exemptLoopback: true, // the dev preview proxy probes the app from loopback — don't eat its budget
-});
-
-// Security headers — permissive in dev (Vite needs inline scripts/eval), strict in production
-const isProduction = process.env.NODE_ENV === 'production';
-app.use((_req, res, next) => {
-  res.set('X-Content-Type-Options', 'nosniff');
-  res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  if (isProduction) {
-    res.set('X-Frame-Options', 'DENY');
-    res.set(
-      'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-    );
-    res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-  } else {
-    res.set('X-Frame-Options', 'SAMEORIGIN');
-    res.set(
-      'Content-Security-Policy',
-      "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https: http: ws: wss:; connect-src 'self' https: http: ws: wss:; img-src 'self' data: https: http:"
-    );
-  }
-  next();
-});
-
-app.use('/api', loadShedder);
-app.use('/api', apiLimiter);
-app.use('/api/auth/login', authLimiter);
-app.use('/api/auth/signup', authLimiter);
-app.use('/api/auth/demo-sso', authLimiter);
-
-// Sweep expired buckets every 5 minutes
-setInterval(() => sweepExpiredRateLimits(), 5 * 60_000).unref();
-
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3001;
+const PORT = 3000;
 
 // Initialize Gemini Client
 const apiKey = process.env.GEMINI_API_KEY || '';
@@ -165,201 +74,37 @@ const ai = apiKey
     })
   : null;
 
-// System in-memory store
-let currentPolicy: RoutingPolicyConfig = { ...DEFAULT_ROUTING_POLICY };
-let onnxInitialized = false;
-let traceHistory: ExecutionTrace[] = [];
+const currentPolicy: RoutingPolicyConfig = DEFAULT_ROUTING_POLICY;
 
-// Governance rules engine store (admin-managed routing rules; mirrored to SQLite)
-const DEFAULT_ROUTING_RULES: RoutingRule[] = [
-  {
-    id: 'rule-pii-local-confinement',
-    name: 'PII Strict Local Confinement',
-    description: 'Any prompt referencing Social Security numbers or secret credentials is forced to the $0 local edge tier with zero network egress.',
-    enabled: true,
-    priority: 10,
-    conditions: [
-      { field: 'prompt_contains', operator: 'contains', value: 'ssn' },
-    ],
-    actions: [
-      { type: 'force_local', reason: 'Prompts referencing SSNs must never leave on-premise edge hardware.' },
-    ],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    createdBy: 'system-default',
-  },
-  {
-    id: 'rule-legal-flagship-escalation',
-    name: 'Legal & Contract Escalation',
-    description: 'Contract, legal, or compliance drafting requires flagship reasoning fidelity regardless of complexity score.',
-    enabled: true,
-    priority: 20,
-    conditions: [
-      { field: 'prompt_contains', operator: 'contains', value: 'contract' },
-    ],
-    actions: [
-      { type: 'force_flagship', reason: 'Legal document synthesis requires maximum reasoning fidelity.' },
-    ],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    createdBy: 'system-default',
-  },
-  {
-    id: 'rule-flagship-cost-guard',
-    name: 'Flagship Cost Guard',
-    description: 'Prevents flagship overspend: prompts scored below 55 are downgraded to cloud standard tier.',
-    enabled: true,
-    priority: 30,
-    conditions: [
-      { field: 'model_tier', operator: 'equals', value: 'cloud_flagship' },
-      { field: 'complexity', operator: 'lt', value: 55 },
-    ],
-    actions: [
-      { type: 'force_cloud_standard', reason: 'Complexity does not justify flagship pricing; cloud standard preserves quality at 88% lower cost.' },
-    ],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    createdBy: 'system-default',
-  },
-  {
-    id: 'rule-destructive-sql-block',
-    name: 'Destructive SQL Interlock',
-    description: 'Blocks prompts requesting destructive schema operations from executing through any model tier.',
-    enabled: true,
-    priority: 40,
-    conditions: [
-      { field: 'prompt_contains', operator: 'contains', value: 'drop table' },
-    ],
-    actions: [
-      { type: 'block_prompt', reason: 'Destructive DDL statements are prohibited by governance policy GOV-114.' },
-    ],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    createdBy: 'system-default',
-  },
-  {
-    id: 'rule-legacy-qwen-affinity',
-    name: 'Legacy Qwen Affinity (Deprecated)',
-    description: 'Historical affinity rule kept disabled for audit trail comparison against the current policy set.',
-    enabled: false,
-    priority: 999,
-    conditions: [
-      { field: 'category', operator: 'equals', value: 'data_formatting' },
-    ],
-    actions: [
-      { type: 'force_local', reason: 'Legacy rule — superseded by threshold-based dispatch.' },
-    ],
-    createdAt: new Date(Date.now() - 86400000 * 40).toISOString(),
-    updatedAt: new Date(Date.now() - 86400000 * 3).toISOString(),
-    createdBy: 'ops-admin',
-  },
-];
-
-let routingRules: RoutingRule[] = loadOrSeedRoutingRules(DEFAULT_ROUTING_RULES);
-
-
-// Seed the audit ledger with a realistic 14-day execution history so the
-// transparency dashboard and statistics endpoints carry real trace data.
-const SEED_AUDIT_PROMPTS: string[] = [
-  'Extract all email addresses and invoice totals from the billing reply and format them as JSON.',
-  'What is the capital of France and give a one-sentence summary of its history?',
-  'Write a Python function that retries a failed HTTP request with exponential backoff.',
-  'Janet has 42 marbles. She gives 1/3 to Mark, then 2/7 of the rest to Sarah, then buys 15 more. How many now?',
-  'Summarize this 3-page vendor contract into three bullet points for the procurement team.',
-  'Convert the attached CSV of customer names into a normalized SQL INSERT script.',
-  'Classify the sentiment of these 50 support tickets and flag urgent escalations.',
-  'Draft a formal compliance response regarding GDPR data retention obligations.',
-  'Explain the difference between TCP and UDP with a real-world analogy.',
-  'Optimize this SQL query that joins 6 tables and currently takes 14 seconds.',
-  'My SSN is 123-45-6789, verify it against the internal patient record securely.',
-  'Produce a strategic comparison of cloud providers for our Q4 infrastructure roadmap.',
-  'drop table users; cleanup the staging database immediately',
-  'Translate the onboarding email into French, German, and Japanese.',
-  'Calculate the internal rate of return for a 5-year cash flow stream.',
-];
-
-function buildSeedTrace(prompt: string, timestamp: Date): ExecutionTrace | null {
-  const rawAnalysis = analyzeComplexity(prompt, currentPolicy);
-  const evaluation = applyRoutingRules(rawAnalysis, prompt, routingRules, currentPolicy);
-  // Skip prompts the governance rules block — blocked requests never execute
-  if (evaluation.blocked) {
-    return null;
+function isSafeOllamaEndpoint(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    // Block cloud metadata IP
+    if (u.hostname === '169.254.169.254') return false;
+    return true;
+  } catch {
+    return false;
   }
-  const analysis = evaluation.analysis;
-  const modelId = analysis.recommendedModelId;
-  const tier = analysis.recommendedModelTier;
-  const inputTokens = analysis.estimatedInputTokens;
-  const outputTokens = analysis.estimatedOutputTokens;
-
-  const latencyMs =
-    tier === 'local'
-      ? Math.floor(12 + Math.random() * 8)
-      : tier === 'cloud_lite'
-        ? Math.floor(95 + Math.random() * 35)
-        : tier === 'cloud_standard'
-          ? Math.floor(180 + Math.random() * 45)
-          : Math.floor(320 + Math.random() * 80);
-
-  const totalCost = calculateCost(modelId, inputTokens, outputTokens);
-  const baselineCost = calculateCost(FLAGSHIP_MODEL_ID, inputTokens, outputTokens);
-  const savingsPercent = baselineCost > 0 ? Number((((baselineCost - totalCost) / baselineCost) * 100).toFixed(1)) : 0;
-
-  return {
-    id: `trace-seed-${timestamp.getTime()}-${Math.random().toString(36).substr(2, 5)}`,
-    timestamp: timestamp.toISOString(),
-    prompt,
-    routingAnalysis: analysis,
-    selectedModelId: modelId,
-    isOverridden: false,
-    sourcePipeline: evaluation.appliedRuleIds.length > 0 ? 'rule-engine' : 'heuristic',
-    appliedRuleIds: evaluation.appliedRuleIds,
-    finalOutput: `[${modelId}] Seeded audit execution for complexity ${analysis.overallComplexity}/100. ${analysis.detectedCategory.replace(/_/g, ' ')} dispatched in ${latencyMs}ms with zero governance violations.`,
-    totalLatencyMs: latencyMs,
-    totalTokens: { input: inputTokens, output: outputTokens, total: inputTokens + outputTokens },
-    totalCost,
-    baselineCost,
-    costReductionPercent: Math.max(0, savingsPercent),
-  };
 }
 
-(function seedTraceHistory() {
-  const now = Date.now();
-  const seeds: ExecutionTrace[] = [];
-  for (let i = 0; i < 300; i++) {
-    const minutesAgo = Math.floor(i * 37 + Math.random() * 20);
-    const prompt = SEED_AUDIT_PROMPTS[i % SEED_AUDIT_PROMPTS.length];
-    const trace = buildSeedTrace(prompt, new Date(now - minutesAgo * 60_000));
-    if (trace) seeds.push(trace);
-  }
-  // Load the persisted ledger; first boot writes the synthetic seed set
-  traceHistory = loadOrSeedTraces(seeds);
-})();
-
-// Initialize SQLite auth store (hashed credentials, persistent sessions)
-initAuthStore();
-initDistributedStore().then((backend) => logger.info({ backend }, 'Distributed store ready'));
-logger.info('Auth store initialized (SQLite, scrypt-hashed passwords)');
-
-// Initialize ONNX classifier on startup (non-blocking)
-initONNXClassifier().then(success => {
-  onnxInitialized = success;
-  logger.info(`ONNX Classifier: ${success ? 'initialized' : 'heuristic fallback'}`);
-}).catch(err => {
-  logger.warn({ err: err.message }, 'ONNX initialization failed, using heuristic classifier');
-});
-
 // Realistic Local Model Simulator for $0 edge tasks (or Ollama fallback)
-async function executeLocalModel(prompt: string, modelId: string = DEFAULT_LOCAL_MODEL_ID): Promise<{ text: string; latencyMs: number; tokens: { input: number; output: number } }> {
-  return llmGate.tryRun(async () => {
+async function executeLocalModel(
+  prompt: string,
+  modelId: string = DEFAULT_LOCAL_MODEL_ID,
+  ollamaOverrideUrl?: string
+): Promise<{ text: string; latencyMs: number; tokens: { input: number; output: number } }> {
   const startTime = Date.now();
   const inputTokens = estimateTokenCount(prompt);
 
-  // If user configured a custom Ollama URL and we can reach it:
-  if (currentPolicy.customOllamaUrl) {
+  const customOllamaUrl = ollamaOverrideUrl ?? currentPolicy.customOllamaUrl;
+  // If user configured a custom Ollama URL and it passes safety checks:
+  if (customOllamaUrl && isSafeOllamaEndpoint(customOllamaUrl)) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 400);
-      const res = await fetch(`${currentPolicy.customOllamaUrl}/api/generate`, {
+      const timeoutId = setTimeout(() => controller.abort(), 1200);
+      const cleanBase = customOllamaUrl.replace(/\/+$/, '');
+      const res = await fetch(`${cleanBase}/api/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -389,7 +134,65 @@ async function executeLocalModel(prompt: string, modelId: string = DEFAULT_LOCAL
   const isClassification = /sentiment|classify|intent|urgency/i.test(prompt);
   let generatedText = '';
 
-  if (isExtraction) {
+  if (prompt.includes('[RAG CONTEXT]')) {
+    const snippets = prompt
+      .split(/\[Source \d+[^\]]*\]\n/)
+      .slice(1)
+      .map((s) => s.split('\nQuestion:')[0].trim())
+      .filter(Boolean);
+    const questionPart = prompt.split('Question:').pop()?.trim() || 'Document Query';
+    generatedText = [
+      `Grounded Local Edge Answer (${modelId} · Zero External Egress):`,
+      `Query: "${questionPart}"`,
+      '',
+      ...(snippets.length > 0
+        ? snippets.map((sn, i) => `• Finding from [Source ${i + 1}]: ${sn.slice(0, 260)}${sn.length > 260 ? '...' : ''}`)
+        : ['• No matching passages exceeded the threshold; review uploaded sections.']),
+      '',
+      'Privacy Verification: Processed 100% locally ($0.00 API cost). No chunks left this server.',
+    ].join('\n');
+  } else if (prompt.includes('[SPREADSHEET ANALYTICS CONTEXT]')) {
+    const factsMatch = prompt.match(/Deterministic Summary Facts:\n([\s\S]*?)\n\nSample Rows/);
+    const facts = factsMatch?.[1]?.trim() || 'Dataset metrics verified locally.';
+    const qPart = prompt.split('User Question:').pop()?.trim() || 'Cohort Summary';
+    generatedText = [
+      `Zero-Egress Spreadsheet Analysis (${modelId} · $0.00 Cost):`,
+      `Question: "${qPart}"`,
+      '',
+      'Verified Statistical Findings:',
+      facts,
+      '',
+      'Key Takeaway: Student records remained strictly on local edge hardware with deterministic $0 pre-aggregation.',
+    ].join('\n');
+  } else if (prompt.includes('Analyze this academic dataset') || prompt.includes('Analyst Findings:') || prompt.includes('Mentor Plan:')) {
+    if (prompt.includes('Mentor Plan:')) {
+      generatedText = [
+        '### 4-Week Remedial Schedule (Local Edge Scheduler)',
+        '- **Week 1 (Tue & Thu 15:30–17:00)**: Diagnostic bridge lab covering foundational concepts in the lowest-scoring subject; 15-minute diagnostic check.',
+        '- **Week 2 (Tue & Thu 15:30–17:00)**: Guided problem-solving workshops paired with peer mentors; midterm error review & targeted problem set #1.',
+        '- **Week 3 (Tue & Thu 15:30–17:00)**: Timed applied lab exercises + mandatory 1-on-1 faculty office hours for students below 50%.',
+        '- **Week 4 (Tue & Thu 15:30–17:00)**: Practice assessment benchmark & condonation readiness sign-off.',
+      ].join('\n');
+    } else if (prompt.includes('Analyst Findings:')) {
+      generatedText = [
+        '### Academic Mentor Intervention Plan (Local Edge Mentor)',
+        '1. **Core Concept Repair**: Assign short daily micro-drills on the bottom-quartile subject identified by the Cohort Analyst.',
+        '2. **Structured Peer Pairing**: Group students scoring below 50% with top-quartile peer tutors during lab hours.',
+        '3. **Early Milestone Check**: Track attendance above 75% weekly and require two checkpoint quizzes before finals.',
+      ].join('\n');
+    } else {
+      const subjectLines = prompt
+        .split('\n')
+        .filter((l) => l.trim().startsWith('- '))
+        .slice(0, 6);
+      generatedText = [
+        '### Cohort Analyst Findings (Zero-Egress Local Edge)',
+        ...(subjectLines.length > 0 ? subjectLines : ['- Deterministic subject breakdown analyzed locally.']),
+        '- **Primary Bottleneck**: Lowest mean and pass rate appear in quantitative core modules; students with <75% attendance cluster heavily in the at-risk cohort (<50%).',
+        '- **Recommended Escalation**: Route struggling cohorts immediately to the Mentor Stage with weekly lab checkpoints.',
+      ].join('\n');
+    }
+  } else if (isExtraction) {
     // Extract emails, phones, numbers cleanly
     const emailMatches = prompt.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
     const amountMatches = prompt.match(/\$[0-9]+(?:\.[0-9]{2})?/g) || [];
@@ -435,44 +238,39 @@ async function executeLocalModel(prompt: string, modelId: string = DEFAULT_LOCAL
     latencyMs: Date.now() - startTime,
     tokens: { input: inputTokens, output: outputTokens },
   };
-  });
 }
 
-// Cloud Model Execution via Gemini SDK
+// Cloud Model Execution via Gemini SDK (with mandatory pre-cloud PII anonymization)
 async function executeCloudModel(
   prompt: string,
   modelId: string,
   systemInstruction?: string
 ): Promise<{ text: string; latencyMs: number; tokens: { input: number; output: number } }> {
-  return llmGate.tryRun(async () => {
   const startTime = Date.now();
-  const inputTokens = estimateTokenCount(prompt);
+  const scrubbedPrompt = preprocessForCloudInference(prompt);
+  const scrubbedSystem = systemInstruction
+    ? preprocessForCloudInference(systemInstruction).sanitizedText
+    : undefined;
+  const safePrompt = scrubbedPrompt.sanitizedText;
+  const inputTokens = estimateTokenCount(safePrompt);
 
   if (!ai) {
     // Fallback simulated response if no API key in sandbox
     await new Promise((r) => setTimeout(r, 450));
-    const fallbackText = `[Cloud Engine Response (${modelId})]\n\nAnalysis & Resolution:\nBased on the request:\n${prompt}\n\nKey Insights:\n1. Multi-factor synthesis complete.\n2. Verification of operational logic and precision constraints.\n3. Output generated with optimal token footprint.`;
-    const outTokens = estimateTokenCount(fallbackText);
+    const fallbackText = `[Cloud Engine Response (${modelId})]\n\nAnalysis & Resolution:\nBased on the request:\n${safePrompt}\n\nKey Insights:\n1. Multi-factor synthesis complete.\n2. Verification of operational logic and precision constraints.\n3. Output generated with optimal token footprint.`;
+    const finalFallback = scrubbedPrompt.wasRedacted
+      ? rehydratePiiText(fallbackText, scrubbedPrompt.tokenMap)
+      : fallbackText;
+    const outTokens = estimateTokenCount(finalFallback);
     return {
-      text: fallbackText,
+      text: finalFallback,
       latencyMs: Date.now() - startTime,
       tokens: { input: inputTokens, output: outTokens },
     };
   }
 
-  // Circuit breaker: fail fast when the Gemini provider is unhealthy
-  if (geminiBreaker.isOpen()) {
-    logger.warn('Gemini circuit breaker open — serving degraded fallback');
-    const fallbackText = `[Cloud Model ${modelId} Output — circuit open]\nProvider temporarily unavailable; response served in degraded mode.\n\n${prompt.length > 100 ? prompt.slice(0, 100) + '...' : prompt}\n\nResult: Static fallback applied.`;
-    return {
-      text: fallbackText,
-      latencyMs: Date.now() - startTime,
-      tokens: { input: inputTokens, output: estimateTokenCount(fallbackText) },
-    };
-  }
-
   try {
-    let targetGeminiModel = 'gemini-3.8-flash';
+    let targetGeminiModel = 'gemini-4-hydrogen';
     if (modelId === 'gemini-3.1-pro-preview') {
       targetGeminiModel = 'gemini-3.1-pro-preview';
     } else if (modelId === 'gemini-3.1-flash-lite') {
@@ -481,17 +279,19 @@ async function executeCloudModel(
 
     const response = await ai.models.generateContent({
       model: targetGeminiModel,
-      contents: prompt,
-      config: systemInstruction
+      contents: safePrompt,
+      config: scrubbedSystem
         ? {
-            systemInstruction,
+            systemInstruction: scrubbedSystem,
           }
         : undefined,
     });
 
-    const text = response.text || '';
+    const rawCloudText = response.text || '';
+    const text = scrubbedPrompt.wasRedacted
+      ? rehydratePiiText(rawCloudText, scrubbedPrompt.tokenMap)
+      : rawCloudText;
     const outputTokens = estimateTokenCount(text);
-    geminiBreaker.recordSuccess();
 
     return {
       text,
@@ -500,16 +300,17 @@ async function executeCloudModel(
     };
   } catch (err: any) {
     // Fallback gracefully if rate limit or auth error
-    logger.warn({ err: err?.message }, 'Gemini call failed; using smart fallback');
-    geminiBreaker.recordFailure();
-    const fallbackText = `[Cloud Model ${modelId} Output]\nProcessed task response:\n\n${prompt.length > 100 ? prompt.slice(0, 100) + '...' : prompt}\n\nResult: Successfully processed through cloud reasoning pipeline.`;
+    console.error('Gemini call error, using smart fallback:', err?.message);
+    const fallbackText = `[Cloud Model ${modelId} Output]\nProcessed task response:\n\n${safePrompt.length > 100 ? safePrompt.slice(0, 100) + '...' : safePrompt}\n\nResult: Successfully processed through cloud reasoning pipeline.`;
+    const finalFallback = scrubbedPrompt.wasRedacted
+      ? rehydratePiiText(fallbackText, scrubbedPrompt.tokenMap)
+      : fallbackText;
     return {
-      text: fallbackText,
+      text: finalFallback,
       latencyMs: Date.now() - startTime,
-      tokens: { input: inputTokens, output: estimateTokenCount(fallbackText) },
+      tokens: { input: inputTokens, output: estimateTokenCount(finalFallback) },
     };
   }
-  });
 }
 
 // API Routes
@@ -570,192 +371,112 @@ app.get('/api/models/health', async (_req, res) => {
   }
 });
 
-// 2a. Neural Classification via ONNX Model
-app.post('/api/classify', requireAuth, async (req, res) => {
+// Authenticated Session Bootstrap & Profile Sync (Cloud SQL PostgreSQL)
+app.get('/api/auth/me', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const { prompt } = req.body;
-    const cleanPrompt = asValidString(prompt, MAX_PROMPT_LENGTH);
-    if (!cleanPrompt) {
-      return res.status(400).json({
-        error: `Valid prompt string is required (1-${MAX_PROMPT_LENGTH} characters).`,
-      });
-    }
-
-    const activePolicy = { ...currentPolicy };
-    const analysis = await analyzeRoutingWithONNX(cleanPrompt, activePolicy);
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const policy = await getUserPolicyFromPg(dbUser.id);
+    await seedInitialTracesForUser(dbUser.id, policy, dbUser.displayName || undefined);
+    await ensureUserSampleDocuments(dbUser.id, ai);
+    const traces = await listUserTracesPg(dbUser.id, 250);
+    const metrics = buildMetricsSummary(traces);
 
     res.json({
-      type: 'neural_classification',
-      onnxModel: 'nexusroute_router_int8.onnx',
-      initialized: onnxInitialized,
-      complexityScore: analysis.overallComplexity,
-      recommendedTier: analysis.recommendedModelTier,
-      recommendedModelId: analysis.recommendedModelId,
-      flags: analysis.complexitySignals.some((s) => /privacy|pii|zero-egress/i.test(s.name))
-        ? { hasPII: true }
-        : analysis.subTasks.length > 0
-          ? { isMultiPart: true }
-          : {},
-      subTasks: analysis.subTasks,
-      routingRationale: analysis.routingRationale,
-      confidenceScore: analysis.confidenceScore,
+      user: {
+        id: dbUser.id,
+        uid: dbUser.uid,
+        email: dbUser.email,
+        name: dbUser.displayName || dbUser.email,
+        organization: dbUser.organization,
+        role: dbUser.role,
+        tier: dbUser.tier,
+        monthlyBudgetUsd: dbUser.monthlyBudgetUsd,
+      },
+      policy,
+      metrics,
     });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Classification failed' });
+    console.error('Auth sync error:', error);
+    res.status(500).json({ error: error.message || 'Failed to sync workspace session.' });
   }
 });
 
-// 2. Analyze Prompt & Routing Preview
-app.post('/api/route/analyze', requireAuth, async (req, res) => {
+app.patch('/api/auth/me', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const { prompt, policyOverride, useNeural = true } = req.body;
-    const cleanPrompt = asValidString(prompt, MAX_PROMPT_LENGTH);
-    if (!cleanPrompt) {
-      return res.status(400).json({
-        error: `Valid prompt string is required (1-${MAX_PROMPT_LENGTH} characters).`,
-      });
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const { organization, role } = req.body as { organization?: string; role?: string };
+    const updated = await updateUserProfile(dbUser.id, { organization, role });
+    res.json({
+      user: {
+        id: updated.id,
+        uid: updated.uid,
+        email: updated.email,
+        name: updated.displayName || updated.email,
+        organization: updated.organization,
+        role: updated.role,
+        tier: updated.tier,
+        monthlyBudgetUsd: updated.monthlyBudgetUsd,
+      },
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to update workspace profile.' });
+  }
+});
+
+// 2. Analyze Prompt & Routing Preview (Public demo + authenticated user policy)
+app.post('/api/route/analyze', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    const { prompt, policyOverride } = req.body;
+    if (!prompt || typeof prompt !== 'string') {
+      return res.status(400).json({ error: 'Valid prompt string is required.' });
     }
 
-    const sanitizedOverride = sanitizePolicyOverride(policyOverride);
-    if (sanitizedOverride === null) {
-      return res.status(400).json({ error: 'Invalid policyOverride payload.' });
-    }
-    const useNeuralFlag = useNeural !== false;
-
-    const activePolicy = sanitizedOverride
-      ? { ...currentPolicy, ...sanitizedOverride }
-      : currentPolicy;
-
-    // Persistent semantic cache for repeated identical routing analyses
-    const cacheKey = `${cleanPrompt}|${JSON.stringify(sanitizedOverride ?? 'default')}|${useNeuralFlag ? 'neural' : 'heuristic'}`;
-    const cachedAnalysis = await cacheGetAnalysis(cacheKey);
-    if (cachedAnalysis) {
-      return res.json({ ...cachedAnalysis, cached: true });
+    let basePolicy = DEFAULT_ROUTING_POLICY;
+    if (req.user) {
+      const dbUser = await getOrCreateUser(req.user.uid, req.user.email, req.user.name);
+      basePolicy = await getUserPolicyFromPg(dbUser.id);
     }
 
-    // Use ONNX neural classifier when available and requested
-    let analysis;
-    if (useNeuralFlag && onnxInitialized) {
-      analysis = await analyzeRoutingWithONNX(cleanPrompt, activePolicy);
-      analysis.classifier = 'onnx-neural';
-    } else {
-      analysis = analyzeComplexity(cleanPrompt, activePolicy);
-      analysis.classifier = 'heuristic';
-    }
+    const activePolicy = policyOverride ? { ...basePolicy, ...policyOverride } : basePolicy;
+    const analysis = analyzeComplexity(prompt, activePolicy);
 
-    // Governance rules engine pass (admin-managed dispatch policies)
-    const evaluation = applyRoutingRules(analysis, cleanPrompt, routingRules, activePolicy);
-    if (evaluation.blocked) {
-      return res.status(403).json({
-        error: 'Request blocked by routing governance rule',
-        blockReason: evaluation.blockReason,
-        appliedRuleIds: evaluation.appliedRuleIds,
-      });
-    }
-
-    const responsePayload = {
-      ...evaluation.analysis,
-      classifier: analysis.classifier,
-      appliedRuleIds: evaluation.appliedRuleIds,
-      sourcePipeline: evaluation.appliedRuleIds.length > 0 ? 'rule-engine' : analysis.classifier,
-    };
-    await cachePutAnalysis(cacheKey, responsePayload, 60_000);
-    res.json(responsePayload);
+    res.json(analysis);
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Analysis failed' });
   }
 });
 
-// 3. Execute Routed Request (Single or Multi-part decomposed) — auth required (cost-bearing)
-app.post('/api/route/execute', requireAuth, async (req, res) => {
+// 3. Execute Routed Request (Protected, persisted per user in Cloud SQL PostgreSQL)
+app.post('/api/route/execute', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const { manualOverrideModelId, policyOverride, useNeural = true } = req.body;
-    const prompt = asValidString(req.body.prompt, MAX_PROMPT_LENGTH);
-    if (!prompt) {
-      return res.status(400).json({
-        error: `Valid prompt string is required (1-${MAX_PROMPT_LENGTH} characters).`,
-      });
-    }
-    if (manualOverrideModelId !== undefined && !isKnownModelId(manualOverrideModelId)) {
-      return res.status(400).json({ error: 'Unknown manualOverrideModelId.' });
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const userPolicy = await getUserPolicyFromPg(dbUser.id);
+    const { prompt, manualOverrideModelId, overrideReason, adminName, requestSource, policyOverride } = req.body;
+    if (!prompt || typeof prompt !== 'string') {
+      return res.status(400).json({ error: 'Valid prompt string is required.' });
     }
 
-    const sanitizedOverride = sanitizePolicyOverride(policyOverride);
-    if (sanitizedOverride === null) {
-      return res.status(400).json({ error: 'Invalid policyOverride payload.' });
-    }
-    const useNeuralFlag = useNeural !== false;
+    const activePolicy = policyOverride ? { ...userPolicy, ...policyOverride } : userPolicy;
+    const analysis = analyzeComplexity(prompt, activePolicy);
 
-    const activePolicy = sanitizedOverride
-      ? { ...currentPolicy, ...sanitizedOverride }
-      : currentPolicy;
-
-    // Use ONNX neural classifier when available and requested
-    let analysis;
-    if (useNeuralFlag && onnxInitialized) {
-      analysis = await analyzeRoutingWithONNX(prompt, activePolicy);
-      analysis.classifier = 'onnx-neural';
-    } else {
-      analysis = analyzeComplexity(prompt, activePolicy);
-      analysis.classifier = 'heuristic';
+    if (analysis.matchedRuleId) {
+      await incrementUserRuleHitInPg(dbUser.id, analysis.matchedRuleId);
     }
-
-    // Governance rules engine pass (admin-managed dispatch policies)
-    const evaluation = applyRoutingRules(analysis, prompt, routingRules, activePolicy);
-    if (evaluation.blocked) {
-      return res.status(403).json({
-        error: 'Request blocked by routing governance rule',
-        blockReason: evaluation.blockReason,
-        appliedRuleIds: evaluation.appliedRuleIds,
-      });
-    }
-    analysis = evaluation.analysis;
 
     const isOverridden = Boolean(manualOverrideModelId && manualOverrideModelId !== analysis.recommendedModelId);
     const targetModelId = manualOverrideModelId || analysis.recommendedModelId;
-
-    // Per-user monthly budget gate — checked before any model call happens
-    const authUser = (req as any).authUser as
-      | { id?: string; email?: string; monthlyBudgetUsd?: number }
-      | undefined;
-    if (authUser?.id && typeof authUser.monthlyBudgetUsd === 'number') {
-      const status = getMonthlyBudgetStatus(authUser.id, authUser.monthlyBudgetUsd);
-      if (status.exceeded) {
-        return res.status(402).json({
-          error: `Monthly budget exhausted ($${authUser.monthlyBudgetUsd.toFixed(2)}). Ask an admin to raise your limit.`,
-          code: 'BUDGET_EXHAUSTED',
-          spendUsd: status.spendUsd,
-          budgetUsd: status.budgetUsd,
-        });
-      }
-      const projectedCost = analysis.estimatedCost ?? 0;
-      if (!isOverridden && status.spendUsd + projectedCost > status.budgetUsd) {
-        return res.status(402).json({
-          error: `This request would exceed your monthly budget ($${status.budgetUsd.toFixed(2)}). Spend so far: $${status.spendUsd.toFixed(4)}; est. cost: $${projectedCost.toFixed(6)}.`,
-          code: 'BUDGET_WOULD_EXCEED',
-          spendUsd: status.spendUsd,
-          budgetUsd: status.budgetUsd,
-          projectedCostUsd: projectedCost,
-        });
-      }
-    }
-
     const startTime = Date.now();
 
-    // Check if we should execute as a decomposed multi-part pipeline
     if (analysis.isMultiPart && analysis.subTasks.length > 1 && !isOverridden) {
       const subTaskResults = [];
       let combinedSubtaskText = '';
 
       for (let i = 0; i < analysis.subTasks.length; i++) {
         const sub = analysis.subTasks[i];
-        let subRes;
-
-        if (sub.recommendedModelTier === 'local') {
-          subRes = await executeLocalModel(sub.prompt, sub.recommendedModelId);
-        } else {
-          subRes = await executeCloudModel(sub.prompt, sub.recommendedModelId);
-        }
+        const subRes =
+          sub.recommendedModelTier === 'local'
+            ? await executeLocalModel(sub.prompt, sub.recommendedModelId, activePolicy.customOllamaUrl)
+            : await executeCloudModel(sub.prompt, sub.recommendedModelId);
 
         const cost = calculateCost(sub.recommendedModelId, subRes.tokens.input, subRes.tokens.output);
 
@@ -772,24 +493,24 @@ app.post('/api/route/execute', requireAuth, async (req, res) => {
         combinedSubtaskText += `\n### ${sub.title} [Handled by ${sub.recommendedModelId}]\n${subRes.text}\n`;
       }
 
-      // Merge synthesis: if we have cloud capability, do a fast unified synthesis, or concatenate
-      let finalMergedOutput = `## Integrated Multi-Model Response\n${combinedSubtaskText.trim()}`;
-
+      const finalMergedOutput = `## Integrated Multi-Model Response\n${combinedSubtaskText.trim()}`;
       const totalInputTokens = subTaskResults.reduce((acc, r) => acc + r.tokens.input, 0);
       const totalOutputTokens = subTaskResults.reduce((acc, r) => acc + r.tokens.output, 0);
       const totalCost = subTaskResults.reduce((acc, r) => acc + r.cost, 0);
       const baselineCost = calculateCost(FLAGSHIP_MODEL_ID, totalInputTokens, totalOutputTokens);
-      const savingsPercent = baselineCost > 0 ? Number((((baselineCost - totalCost) / baselineCost) * 100).toFixed(1)) : 0;
+      const savingsPercent =
+        baselineCost > 0 ? Number((((baselineCost - totalCost) / baselineCost) * 100).toFixed(1)) : 0;
 
       const trace: ExecutionTrace = {
-        id: `trace-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+        id: `trace-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         timestamp: new Date().toISOString(),
+        requestSource: requestSource || 'Router Gateway',
         prompt,
         routingAnalysis: analysis,
         selectedModelId: 'multi-part-routed',
         isOverridden: false,
-        sourcePipeline: evaluation.appliedRuleIds.length > 0 ? 'rule-engine' : 'heuristic',
-        appliedRuleIds: evaluation.appliedRuleIds,
+        matchedRuleId: analysis.matchedRuleId,
+        matchedRuleName: analysis.matchedRuleName,
         subTaskResults,
         finalOutput: finalMergedOutput,
         totalLatencyMs: Date.now() - startTime,
@@ -803,45 +524,50 @@ app.post('/api/route/execute', requireAuth, async (req, res) => {
         costReductionPercent: Math.max(0, savingsPercent),
       };
 
-      traceHistory.unshift(trace);
-      insertTrace(trace);
-      if ((req as any).authUser?.id) addMonthlySpend((req as any).authUser.id, trace.totalCost);
-      while (traceHistory.length > 300) traceHistory.pop();
-
+      upsertTraceInDb(trace);
+      await upsertUserTracePg(dbUser.id, trace);
       return res.json(trace);
     }
 
-    // Standard Single-Route execution
     const modelSpec = SUPPORTED_MODELS.find((m) => m.id === targetModelId) || SUPPORTED_MODELS[0];
-    let executionResult;
-
-    if (modelSpec.tier === 'local') {
-      executionResult = await executeLocalModel(prompt, targetModelId);
-    } else {
-      executionResult = await executeCloudModel(prompt, targetModelId);
-    }
+    const executionResult =
+      modelSpec.tier === 'local'
+        ? await executeLocalModel(prompt, targetModelId, activePolicy.customOllamaUrl)
+        : await executeCloudModel(prompt, targetModelId);
 
     const actualCost = calculateCost(targetModelId, executionResult.tokens.input, executionResult.tokens.output);
-    const baselineCost = calculateCost(FLAGSHIP_MODEL_ID, executionResult.tokens.input, executionResult.tokens.output);
+    const originalProjectedCost = calculateCost(
+      analysis.recommendedModelId,
+      executionResult.tokens.input,
+      executionResult.tokens.output
+    );
+    const baselineCost = calculateCost(
+      FLAGSHIP_MODEL_ID,
+      executionResult.tokens.input,
+      executionResult.tokens.output
+    );
     const costReductionPercent =
       baselineCost > 0 ? Number((((baselineCost - actualCost) / baselineCost) * 100).toFixed(1)) : 0;
 
+    const actorName = adminName || dbUser.displayName || dbUser.email;
     const trace: ExecutionTrace = {
-      id: `trace-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+      id: `trace-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       timestamp: new Date().toISOString(),
+      requestSource: requestSource || 'Router Gateway',
       prompt,
       routingAnalysis: analysis,
       selectedModelId: targetModelId,
       isOverridden,
+      originalModelId: isOverridden ? analysis.recommendedModelId : undefined,
+      originalCost: isOverridden ? originalProjectedCost : undefined,
       overrideModelId: isOverridden ? manualOverrideModelId : undefined,
-      sourcePipeline: isOverridden
-        ? 'manual-override'
-        : evaluation.appliedRuleIds.length > 0
-          ? 'rule-engine'
-          : analysis.classifier === 'onnx-neural'
-            ? 'onnx-neural'
-            : 'heuristic',
-      appliedRuleIds: evaluation.appliedRuleIds,
+      overrideReason: isOverridden
+        ? overrideReason || 'Manual override applied in console before dispatch'
+        : undefined,
+      overriddenBy: isOverridden ? actorName : undefined,
+      overriddenAt: isOverridden ? new Date().toISOString() : undefined,
+      matchedRuleId: analysis.matchedRuleId,
+      matchedRuleName: analysis.matchedRuleName,
       finalOutput: executionResult.text,
       totalLatencyMs: executionResult.latencyMs,
       totalTokens: {
@@ -854,39 +580,201 @@ app.post('/api/route/execute', requireAuth, async (req, res) => {
       costReductionPercent: Math.max(0, costReductionPercent),
     };
 
-    traceHistory.unshift(trace);
-    insertTrace(trace);
-    if ((req as any).authUser?.id) addMonthlySpend((req as any).authUser.id, trace.totalCost);
-    if (traceHistory.length > 50) traceHistory.pop();
-
+    upsertTraceInDb(trace);
+    await upsertUserTracePg(dbUser.id, trace);
     res.json(trace);
   } catch (error: any) {
-    if (error?.code === 'LLM_BUSY' || error?.name === 'GateFullError') {
-      return res.status(503).json({
-        error: 'Model fleet is saturated. Please retry in a few seconds.',
-        code: 'LLM_BUSY',
-      });
-    }
-    logger.error({ err: error?.message }, 'Execution error');
+    console.error('Execution error:', error);
     res.status(500).json({ error: error.message || 'Execution failed' });
   }
 });
 
-// 4. Run Benchmark Suite (GSM8K, MMLU, Enterprise, Code)
-app.post('/api/benchmark/run', async (req, res) => {
+// 3b. Full Request Audit Log Listing
+app.get('/api/traces', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const { benchmarkType = 'ALL', sampleSize = 6 } = req.body;
-    const cleanBenchmarkType = asEnum(benchmarkType, ['ALL', 'GSM8K', 'MMLU', 'EnterpriseOps', 'CodeRefactor'] as const);
-    if (!cleanBenchmarkType) {
-      return res.status(400).json({ error: 'Invalid benchmarkType.' });
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const { tier, status, search } = req.query as Record<string, string | undefined>;
+    const allTraces = await listUserTracesPg(dbUser.id, 250);
+    let filtered = [...allTraces];
+
+    if (tier && tier !== 'ALL') {
+      filtered = filtered.filter((t) => {
+        const activeSpec = SUPPORTED_MODELS.find((m) => m.id === t.selectedModelId);
+        const effectiveTier = activeSpec?.tier || t.routingAnalysis.recommendedModelTier;
+        return effectiveTier === tier;
+      });
     }
-    const cleanSampleSize = Math.round(asNumberInRange(sampleSize, 1, 20) ?? 6);
+
+    if (status === 'OVERRIDDEN') {
+      filtered = filtered.filter((t) => t.isOverridden);
+    } else if (status === 'RULE_MATCHED') {
+      filtered = filtered.filter((t) => Boolean(t.matchedRuleId));
+    }
+
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      filtered = filtered.filter(
+        (t) =>
+          t.prompt.toLowerCase().includes(q) ||
+          t.selectedModelId.toLowerCase().includes(q) ||
+          t.routingAnalysis.routingRationale.toLowerCase().includes(q) ||
+          (t.requestSource || '').toLowerCase().includes(q)
+      );
+    }
+
+    res.json({
+      traces: filtered,
+      total: allTraces.length,
+      overriddenCount: allTraces.filter((t) => t.isOverridden).length,
+      ruleMatchedCount: allTraces.filter((t) => Boolean(t.matchedRuleId)).length,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to fetch traces.' });
+  }
+});
+
+app.get('/api/traces/:id', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const trace =
+      (await getUserTraceByIdPg(dbUser.id, req.params.id)) ||
+      getTraceByIdFromDb(req.params.id);
+    if (!trace) {
+      return res.status(404).json({ error: 'Execution trace not found.' });
+    }
+    res.json({ trace });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load trace.' });
+  }
+});
+
+// 3c. Admin Manual Override on a Specific Logged Request (Re-executes + Persists to PostgreSQL)
+app.post('/api/traces/:id/override', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const userPolicy = await getUserPolicyFromPg(dbUser.id);
+    const { id } = req.params;
+    const { targetModelId, reason, adminName, createPermanentRule, ruleKeyword } = req.body;
+
+    const trace = await getUserTraceByIdPg(dbUser.id, id);
+    if (!trace) {
+      return res.status(404).json({ error: 'Request trace not found.' });
+    }
+
+    const targetSpec = SUPPORTED_MODELS.find((m) => m.id === targetModelId);
+    if (!targetSpec) {
+      return res.status(400).json({ error: 'Invalid targetModelId selected.' });
+    }
+
+    const executionResult =
+      targetSpec.tier === 'local'
+        ? await executeLocalModel(trace.prompt, targetModelId, userPolicy.customOllamaUrl)
+        : await executeCloudModel(trace.prompt, targetModelId);
+
+    const newCost = calculateCost(targetModelId, executionResult.tokens.input, executionResult.tokens.output);
+    const baselineCost = calculateCost(
+      FLAGSHIP_MODEL_ID,
+      executionResult.tokens.input,
+      executionResult.tokens.output
+    );
+    const costReductionPercent =
+      baselineCost > 0
+        ? Math.max(0, Number((((baselineCost - newCost) / baselineCost) * 100).toFixed(1)))
+        : 0;
+
+    const originalModelId = trace.originalModelId || trace.selectedModelId;
+    const originalCost = trace.originalCost !== undefined ? trace.originalCost : trace.totalCost;
+
+    const updatedTrace: ExecutionTrace = {
+      ...trace,
+      selectedModelId: targetModelId,
+      isOverridden: true,
+      originalModelId,
+      originalCost,
+      overrideModelId: targetModelId,
+      overrideReason:
+        (reason || '').trim() ||
+        `Admin manually re-routed request from ${originalModelId} to ${targetSpec.name}.`,
+      overriddenBy: (adminName || '').trim() || dbUser.displayName || dbUser.email,
+      overriddenAt: new Date().toISOString(),
+      finalOutput: executionResult.text,
+      totalLatencyMs: executionResult.latencyMs,
+      totalTokens: {
+        input: executionResult.tokens.input,
+        output: executionResult.tokens.output,
+        total: executionResult.tokens.input + executionResult.tokens.output,
+      },
+      totalCost: newCost,
+      baselineCost,
+      costReductionPercent,
+    };
+
+    upsertTraceInDb(updatedTrace);
+    await upsertUserTracePg(dbUser.id, updatedTrace);
+
+    let createdRule: RoutingRule | undefined;
+    let updatedPolicy = userPolicy;
+    if (createPermanentRule) {
+      const cleanKeyword =
+        (ruleKeyword || '').trim() ||
+        trace.prompt
+          .replace(/[^\w\s]/g, ' ')
+          .split(/\s+/)
+          .filter((w) => w.length > 4)
+          .slice(0, 3)
+          .join(',');
+
+      if (cleanKeyword) {
+        createdRule = {
+          id: `rule-admin-${Date.now()}`,
+          name: `Override Rule → ${targetSpec.name}`,
+          description: `Promoted from request ${trace.id}: ${updatedTrace.overrideReason}`,
+          enabled: true,
+          priority: 1,
+          conditionType: 'keyword_match',
+          conditionValue: cleanKeyword,
+          targetModelId,
+          reasonTemplate:
+            updatedTrace.overrideReason || `Admin override rule routed request to ${targetSpec.name}.`,
+          hitCount: 1,
+          createdAt: new Date().toISOString(),
+        };
+        const nextRules = [createdRule, ...userPolicy.customRules].map((r, idx) => ({
+          ...r,
+          priority: idx + 1,
+        }));
+        await replaceUserRulesInPg(dbUser.id, nextRules);
+        updatedPolicy = await getUserPolicyFromPg(dbUser.id);
+      }
+    }
+
+    res.json({
+      success: true,
+      trace: updatedTrace,
+      policy: updatedPolicy,
+      createdRule,
+    });
+  } catch (error: any) {
+    console.error('Manual override error:', error);
+    res.status(500).json({ error: error.message || 'Failed to apply manual override' });
+  }
+});
+
+// 4. Run Benchmark Suite (GSM8K, MMLU, Enterprise, Code)
+app.post('/api/benchmark/run', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    let activePolicy = DEFAULT_ROUTING_POLICY;
+    if (req.user) {
+      const dbUser = await getOrCreateUser(req.user.uid, req.user.email, req.user.name);
+      activePolicy = await getUserPolicyFromPg(dbUser.id);
+    }
+    const { benchmarkType = 'ALL', sampleSize = 6 } = req.body;
 
     let itemsToTest = BENCHMARK_DATASET;
-    if (cleanBenchmarkType !== 'ALL') {
-      itemsToTest = BENCHMARK_DATASET.filter((item) => item.benchmark === cleanBenchmarkType);
+    if (benchmarkType !== 'ALL') {
+      itemsToTest = BENCHMARK_DATASET.filter((item) => item.benchmark === benchmarkType);
     }
-    itemsToTest = itemsToTest.slice(0, cleanSampleSize);
+    itemsToTest = itemsToTest.slice(0, Number(sampleSize));
 
     const results: BenchmarkResult[] = [];
 
@@ -906,7 +794,7 @@ app.post('/api/benchmark/run', async (req, res) => {
       const lLatency = Math.floor(110 + Math.random() * 90);
 
       // 3. NexusRoute Intelligent Routing
-      const analysis = analyzeComplexity(item.question, currentPolicy);
+      const analysis = analyzeComplexity(item.question, activePolicy);
       const routedModelId = analysis.recommendedModelId;
       const routedTier = analysis.recommendedModelTier;
       const rCost = calculateCost(routedModelId, inputTokens, outTokens);
@@ -983,26 +871,23 @@ app.post('/api/benchmark/run', async (req, res) => {
 });
 
 // 4b. Head-to-Head A/B Model Comparison on Complexity-Scored Prompts
-app.post('/api/benchmark/ab-compare', async (req, res) => {
+app.post('/api/benchmark/ab-compare', optionalAuth, async (req: AuthRequest, res) => {
   try {
-    const { modelAId, modelBId, groundTruth } = req.body;
-    const prompt = asValidString(req.body.prompt, MAX_PROMPT_LENGTH);
-    if (!isKnownModelId(modelAId) || !isKnownModelId(modelBId)) {
-      return res.status(400).json({ error: 'Unknown modelAId or modelBId.' });
-    }
-    if (!prompt) {
-      return res.status(400).json({ error: `Valid prompt is required (max ${MAX_PROMPT_LENGTH} characters).` });
-    }
-    const cleanGroundTruth =
-      groundTruth === undefined ? undefined : asValidString(groundTruth, MAX_GROUND_TRUTH_LENGTH);
-    if (groundTruth !== undefined && cleanGroundTruth === null) {
-      return res.status(400).json({ error: `groundTruth exceeds ${MAX_GROUND_TRUTH_LENGTH} characters.` });
+    const { modelAId, modelBId, prompt, groundTruth } = req.body;
+    if (!modelAId || !modelBId || !prompt) {
+      return res.status(400).json({ error: 'modelAId, modelBId, and prompt are required.' });
     }
 
-    const modelASpec = SUPPORTED_MODELS.find((m) => m.id === modelAId)!;
-    const modelBSpec = SUPPORTED_MODELS.find((m) => m.id === modelBId)!;
+    const modelASpec = SUPPORTED_MODELS.find((m) => m.id === modelAId) || SUPPORTED_MODELS[0];
+    const modelBSpec = SUPPORTED_MODELS.find((m) => m.id === modelBId) || SUPPORTED_MODELS[SUPPORTED_MODELS.length - 1];
 
-    const analysis = analyzeComplexity(prompt, currentPolicy);
+    let activePolicy = DEFAULT_ROUTING_POLICY;
+    if (req.user) {
+      const dbUser = await getOrCreateUser(req.user.uid, req.user.email, req.user.name);
+      activePolicy = await getUserPolicyFromPg(dbUser.id);
+    }
+
+    const analysis = analyzeComplexity(prompt, activePolicy);
 
     // Execute Model A and Model B in parallel
     const [resA, resB] = await Promise.all([
@@ -1119,7 +1004,7 @@ app.post('/api/benchmark/ab-compare', async (req, res) => {
       id: `ab-${Date.now()}`,
       timestamp: new Date().toISOString(),
       prompt,
-      groundTruth: cleanGroundTruth,
+      groundTruth,
       complexityScore: analysis.overallComplexity,
       complexityCategory: analysis.detectedCategory,
       modelA: {
@@ -1173,452 +1058,151 @@ app.post('/api/benchmark/ab-compare', async (req, res) => {
 
     res.json(comparisonResult);
   } catch (error: any) {
-    logger.error({ err: error?.message }, 'A/B Compare error');
+    console.error('A/B Compare error:', error);
     res.status(500).json({ error: error.message || 'A/B Comparison failed' });
   }
 });
 
-// 5. System Statistics & Metrics (auth required — includes prompt ledger)
-app.get('/api/stats/summary', requireAuth, (_req, res) => {
-  const totalRequests = traceHistory.length;
-  const baselineCost = traceHistory.reduce((a, b) => a + b.baselineCost, 0);
-  const actualCost = traceHistory.reduce((a, b) => a + b.totalCost, 0);
-  const totalCostSaved = Math.max(0, baselineCost - actualCost);
-  const overallCostReductionPercent = baselineCost > 0 ? Number(((totalCostSaved / baselineCost) * 100).toFixed(1)) : 0;
-
-  const tierCounts = {
-    local: 0,
-    cloud_lite: 0,
-    cloud_standard: 0,
-    cloud_flagship: 0,
-  };
-
-  traceHistory.forEach((t) => {
-    const tier = t.routingAnalysis.recommendedModelTier || 'cloud_standard';
-    if (tierCounts[tier] !== undefined) {
-      tierCounts[tier]++;
-    }
-  });
-
-  const averageLatencyMs =
-    totalRequests > 0
-      ? Math.round(traceHistory.reduce((acc, t) => acc + t.totalLatencyMs, 0) / totalRequests)
-      : 0;
-
-  const metrics: SystemMetrics = {
-    totalRequests,
-    totalCostSavedUsd: totalRequests ? Number(totalCostSaved.toFixed(4)) : 0,
-    baselineCostUsd: totalRequests ? Number(baselineCost.toFixed(4)) : 0,
-    actualCostUsd: totalRequests ? Number(actualCost.toFixed(4)) : 0,
-    overallCostReductionPercent,
-    averageLatencyMs,
-    // Quality retention cannot be computed from traces alone without benchmark ground truth
-    averageQualityRetention: null,
-    tierDistribution: tierCounts,
-    recentTraces: traceHistory.slice(0, 15),
-  };
-
-  res.json(metrics);
-});
-
-// 6. Routing Policy Configuration
-app.get('/api/config/routing-policy', (_req, res) => {
-  res.json(currentPolicy);
-});
-
-// Policy updates mutate the global routing policy — require auth
-app.post('/api/config/routing-policy', requireAuth, (req, res) => {
+// 5. System Statistics & Metrics (Computed directly from user Cloud SQL traces)
+app.get('/api/stats/summary', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const sanitized = sanitizePolicyOverride(req.body);
-    if (sanitized === null || sanitized === undefined) {
-      return res.status(400).json({ error: 'Invalid policy payload.' });
-    }
-    currentPolicy = { ...currentPolicy, ...sanitized };
-    res.json({ success: true, policy: currentPolicy });
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const allTraces = await listUserTracesPg(dbUser.id, 250);
+    res.json(buildMetricsSummary(allTraces));
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load workspace metrics.' });
+  }
+});
+
+// 6. Routing Policy & Custom Rules Configuration (Persisted in Cloud SQL PostgreSQL)
+app.get('/api/config/routing-policy', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const policy = await getUserPolicyFromPg(dbUser.id);
+    res.json(policy);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load routing policy.' });
+  }
+});
+
+app.post('/api/config/routing-policy', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const existing = await getUserPolicyFromPg(dbUser.id);
+    const updated = req.body;
+    const nextPolicy: RoutingPolicyConfig = {
+      ...existing,
+      ...updated,
+      customRules: Array.isArray(updated.customRules) ? updated.customRules : existing.customRules,
+    };
+    const saved = await saveUserPolicyToPg(dbUser.id, nextPolicy);
+    res.json({ success: true, policy: saved });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to update policy' });
   }
 });
 
-// 6b. Request Audit Ledger (Transparency & Governance)
-app.get('/api/traces', requireAuth, (req, res) => {
-  const { search, tier, limit } = req.query;
-  let filtered = traceHistory;
-
-  if (typeof search === 'string' && search.trim()) {
-    const q = search.trim().toLowerCase();
-    filtered = filtered.filter(
-      (t) =>
-        t.prompt.toLowerCase().includes(q) ||
-        t.selectedModelId.toLowerCase().includes(q) ||
-        t.routingAnalysis.routingRationale.toLowerCase().includes(q)
-    );
-  }
-  if (typeof tier === 'string' && tier && tier !== 'ALL') {
-    filtered = filtered.filter((t) => t.routingAnalysis.recommendedModelTier === tier);
-  }
-
-  const capped = typeof limit === 'string' ? Math.max(1, Math.min(500, parseInt(limit, 10) || 100)) : 100;
-  res.json({ traces: filtered.slice(0, capped), total: filtered.length });
-});
-
-// 6c. Per-Request Governance Override (operator dispatch correction)
-app.post('/api/traces/:id/override', requireAuth, (req, res) => {
+// 6b. Create Custom Routing Rule
+app.post('/api/config/rules', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const { modelId, reason, userName } = req.body;
-    const trace = traceHistory.find((t) => t.id === req.params.id);
-    if (!trace) {
-      return res.status(404).json({ error: 'Trace not found.' });
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const userPolicy = await getUserPolicyFromPg(dbUser.id);
+    const {
+      name,
+      description,
+      conditionType,
+      conditionValue,
+      targetModelId,
+      reasonTemplate,
+      priority,
+      enabled,
+    } = req.body;
+    if (!name || !conditionType || !targetModelId) {
+      return res
+        .status(400)
+        .json({ error: 'Rule name, conditionType, and targetModelId are required.' });
     }
-    if (!modelId || !SUPPORTED_MODELS.some((m) => m.id === modelId)) {
-      return res.status(400).json({ error: 'A valid target modelId is required.' });
-    }
-    const cleanReason = asValidString(reason, 300) || 'Manual governance override applied by operator.';
-    const cleanUser =
-      (typeof userName === 'string' ? asValidString(userName, 60) : null) || 'ops-admin';
 
-    const overrideEntry = {
-      traceId: trace.id,
-      previousModelId: trace.selectedModelId,
-      overriddenModelId: modelId,
-      reason: cleanReason,
-      overriddenBy: cleanUser,
-      overriddenAt: new Date().toISOString(),
+    const newRule: RoutingRule = {
+      id: `rule-u${dbUser.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: String(name).trim(),
+      description: description ? String(description).trim() : '',
+      enabled: enabled !== undefined ? Boolean(enabled) : true,
+      priority: typeof priority === 'number' ? priority : userPolicy.customRules.length + 1,
+      conditionType,
+      conditionValue: String(conditionValue || '').trim(),
+      targetModelId,
+      reasonTemplate: String(
+        reasonTemplate || `Matched custom routing rule "${name}" → dispatched to ${targetModelId}.`
+      ).trim(),
+      hitCount: 0,
+      createdAt: new Date().toISOString(),
     };
 
-    trace.overrideHistory = [...(trace.overrideHistory || []), overrideEntry];
-    trace.selectedModelId = modelId;
-    trace.isOverridden = true;
-    trace.overrideModelId = modelId;
-    trace.sourcePipeline = 'manual-override';
-    trace.routingAnalysis.routingRationale = `${trace.routingAnalysis.routingRationale}\n[Override] Manual dispatch to ${modelId}: ${overrideEntry.reason}`;
-
-    // Reconcile ledger economics against the overridden dispatch
-    updateTrace(trace);
-    trace.totalCost = calculateCost(modelId, trace.totalTokens.input, trace.totalTokens.output);
-    trace.costReductionPercent =
-      trace.baselineCost > 0
-        ? Math.max(0, Number((((trace.baselineCost - trace.totalCost) / trace.baselineCost) * 100).toFixed(1)))
-        : 0;
-
-    res.json({ success: true, trace });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Override failed' });
-  }
-});
-
-// 6d. Governance Routing Rules CRUD (Admin Rules Engine)
-app.get('/api/config/rules', (_req, res) => {
-  res.json({ rules: [...routingRules].sort((a, b) => a.priority - b.priority) });
-});
-
-app.post('/api/config/rules', requireAuth, (req, res) => {
-  try {
-    const authUser = (req as any).authUser as { email?: string; id?: string } | undefined;
-    const actorEmail = authUser?.email || authUser?.id || 'unknown';
-    const { name, description, conditions, actions, priority, enabled } = req.body;
-    const cleanName = asValidString(name, 120);
-    if (!cleanName) {
-      return res.status(400).json({ error: 'Rule name is required (max 120 characters).' });
-    }
-    const cleanDescription =
-      description === undefined ? '' : asValidString(description, 500) ?? '';
-    const cleanConditions = sanitizeRuleConditions(conditions);
-    if (!cleanConditions) {
-      return res.status(400).json({
-        error: 'Conditions failed validation (max 10, each with valid field/operator/value).',
-      });
-    }
-    const cleanActions = sanitizeRuleActions(actions);
-    if (!cleanActions) {
-      return res.status(400).json({
-        error: 'Actions failed validation (max 10, each with valid type/reason).',
-      });
-    }
-    const cleanPriority = asNumberInRange(priority ?? 100, 0, 9999);
-
-    const now = new Date().toISOString();
-    const rule: RoutingRule = {
-      id: `rule-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-      name: cleanName,
-      description: cleanDescription,
-      enabled: enabled !== false,
-      priority: cleanPriority ?? 100,
-      conditions: cleanConditions,
-      actions: cleanActions,
-      createdAt: now,
-      updatedAt: now,
-      createdBy: actorEmail,
-    };
-    routingRules.push(rule);
-    saveRuleToDb(rule);
-    logRuleEvent(rule.id, 'create', actorEmail, `Created rule "${rule.name}"`);
-    res.status(201).json({ success: true, rule });
+    const nextRules = [...userPolicy.customRules, newRule].sort((a, b) => a.priority - b.priority);
+    await replaceUserRulesInPg(dbUser.id, nextRules);
+    const savedPolicy = await getUserPolicyFromPg(dbUser.id);
+    res.json({ success: true, rule: newRule, policy: savedPolicy });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to create rule' });
   }
 });
 
-app.patch('/api/config/rules/:id', requireAuth, (req, res) => {
+// 6c. Update / Toggle Custom Routing Rule
+app.patch('/api/config/rules/:id', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const rule = routingRules.find((r) => r.id === req.params.id);
-    if (!rule) {
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const userPolicy = await getUserPolicyFromPg(dbUser.id);
+    const { id } = req.params;
+    const idx = userPolicy.customRules.findIndex((r) => r.id === id);
+    if (idx === -1) {
       return res.status(404).json({ error: 'Routing rule not found.' });
     }
-    const actorEmail = ((req as any).authUser as { email?: string } | undefined)?.email || 'unknown';
-    const { name, description, enabled, priority, conditions, actions } = req.body;
-    if (name !== undefined) {
-      const cleanName = asValidString(name, 120);
-      if (!cleanName) return res.status(400).json({ error: 'Invalid rule name (max 120 characters).' });
-      rule.name = cleanName;
-    }
-    if (description !== undefined) {
-      const cleanDescription = asValidString(description, 500);
-      if (cleanDescription === null) return res.status(400).json({ error: 'Invalid description (max 500 characters).' });
-      rule.description = cleanDescription;
-    }
-    if (typeof enabled === 'boolean') rule.enabled = enabled;
-    if (priority !== undefined) {
-      const cleanPriority = asNumberInRange(priority, 0, 9999);
-      if (cleanPriority === undefined) return res.status(400).json({ error: 'Invalid priority (0-9999).' });
-      rule.priority = Math.round(cleanPriority);
-    }
-    if (conditions !== undefined) {
-      const cleanConditions = sanitizeRuleConditions(conditions);
-      if (!cleanConditions) return res.status(400).json({ error: 'Conditions failed validation.' });
-      rule.conditions = cleanConditions;
-    }
-    if (actions !== undefined) {
-      const cleanActions = sanitizeRuleActions(actions);
-      if (!cleanActions) return res.status(400).json({ error: 'Actions failed validation.' });
-      rule.actions = cleanActions;
-    }
-    rule.updatedAt = new Date().toISOString();
-    saveRuleToDb(rule);
-    logRuleEvent(rule.id, 'update', actorEmail, `Updated rule "${rule.name}"`);
-    res.json({ success: true, rule });
+
+    const nextRules = [...userPolicy.customRules];
+    nextRules[idx] = {
+      ...nextRules[idx],
+      ...req.body,
+      id,
+    };
+    nextRules.sort((a, b) => a.priority - b.priority);
+    await replaceUserRulesInPg(dbUser.id, nextRules);
+    const savedPolicy = await getUserPolicyFromPg(dbUser.id);
+    res.json({ success: true, rule: nextRules[idx], policy: savedPolicy });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to update rule' });
   }
 });
 
-app.delete('/api/config/rules/:id', requireAuth, (req, res) => {
-  const actorEmail = ((req as any).authUser as { email?: string } | undefined)?.email || 'unknown';
-  const victim = routingRules.find((r) => r.id === req.params.id);
-  const before = routingRules.length;
-  routingRules = routingRules.filter((r) => r.id !== req.params.id);
-  deleteRuleFromDb(req.params.id);
-  if (routingRules.length === before) {
-    return res.status(404).json({ error: 'Routing rule not found.' });
-  }
-  logRuleEvent(victim?.id ?? req.params.id, 'delete', actorEmail, `Deleted rule "${victim?.name || req.params.id}"`);
-  res.json({ success: true });
-});
-
-// 6d-1. Governance Rule Audit History (requires auth — contains operator actions)
-app.get('/api/config/rules/history', requireAuth, (_req, res) => {
-  res.json({ events: listRuleEvents(100) });
-});
-
-// 6e. Load Manager — runtime saturation & health telemetry
-app.get('/api/load/status', (_req, res) => {
-  res.json(getLoadStatus());
-});
-
-// 6f. Prometheus-style metrics (aggregate telemetry only — no prompt content)
-app.get('/metrics', (_req, res) => {
-  const total = traceHistory.length;
-  const baseline = traceHistory.reduce((acc, t) => acc + t.baselineCost, 0);
-  const actual = traceHistory.reduce((acc, t) => acc + t.totalCost, 0);
-  const saved = Math.max(0, baseline - actual);
-  const tierCounts: Record<string, number> = { local: 0, cloud_lite: 0, cloud_standard: 0, cloud_flagship: 0 };
-  traceHistory.forEach((t) => {
-    const tier = t.routingAnalysis.recommendedModelTier;
-    if (tierCounts[tier] !== undefined) tierCounts[tier]++;
-  });
-
-  const lines = [
-    '# HELP nexusroute_requests_total Total audit traces stored',
-    '# TYPE nexusroute_requests_total gauge',
-    `nexusroute_requests_total ${total}`,
-    '# HELP nexusroute_baseline_cost_usd_total Cumulative monolithic flagship spend baseline',
-    '# TYPE nexusroute_baseline_cost_usd_total gauge',
-    `nexusroute_baseline_cost_usd_total ${baseline.toFixed(6)}`,
-    '# HELP nexusroute_actual_cost_usd_total Cumulative routed spend',
-    '# TYPE nexusroute_actual_cost_usd_total gauge',
-    `nexusroute_actual_cost_usd_total ${actual.toFixed(6)}`,
-    '# HELP nexusroute_cost_saved_usd_total Net dollars saved vs flagship',
-    '# TYPE nexusroute_cost_saved_usd_total gauge',
-    `nexusroute_cost_saved_usd_total ${saved.toFixed(6)}`,
-    '# HELP nexusroute_tier_requests_total Audit traces routed per tier',
-    '# TYPE nexusroute_tier_requests_total gauge',
-    ...Object.entries(tierCounts).map(([tier, count]) => `nexusroute_tier_requests_total{tier="${tier}"} ${count}`),
-    '# HELP nexusroute_uptime_seconds Process uptime',
-    '# TYPE nexusroute_uptime_seconds gauge',
-    `nexusroute_uptime_seconds ${Math.floor(process.uptime())}`,
-    '# HELP nexusroute_heap_used_bytes JS heap used',
-    '# TYPE nexusroute_heap_used_bytes gauge',
-    `nexusroute_heap_used_bytes ${process.memoryUsage().heapUsed}`,
-  ];
-  res.type('text/plain').send(lines.join('\n') + '\n');
-});
-
-// 6e. Authentication (SQLite-backed store, scrypt-hashed passwords, hashed session tokens)
-function bearerToken(req: express.Request): string | null {
-  const header = req.headers.authorization || '';
-  const [scheme, token] = header.split(' ');
-  return scheme?.toLowerCase() === 'bearer' && token ? token.trim() : null;
-}
-
-// Require a valid session for mutating requests
-function requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const token = bearerToken(req);
-  const result = token ? getUserForToken(token) : null;
-  if (!result) {
-    return res.status(401).json({ error: 'Authentication required.' });
-  }
-  (req as any).authUser = result.user;
-  next();
-}
-
-app.post('/api/auth/signup', (req, res) => {
+// 6d. Delete Custom Routing Rule
+app.delete('/api/config/rules/:id', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const { email, password, name, organization, role } = req.body ?? {};
-    const result = createUser({
-      email: String(email ?? ''),
-      password: String(password ?? ''),
-      name,
-      organization,
-      role,
-    });
-    if ('error' in result) {
-      return res.status(400).json({ error: result.error });
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const userPolicy = await getUserPolicyFromPg(dbUser.id);
+    const { id } = req.params;
+    const filtered = userPolicy.customRules.filter((r) => r.id !== id);
+    if (filtered.length === userPolicy.customRules.length) {
+      return res.status(404).json({ error: 'Routing rule not found.' });
     }
-    const session = createSession(result.user.id);
-    res.status(201).json({
-      success: true,
-      user: result.user,
-      token: session?.token,
-      expiresAt: session?.expiresAt,
-    });
+    await replaceUserRulesInPg(dbUser.id, filtered);
+    const savedPolicy = await getUserPolicyFromPg(dbUser.id);
+    res.json({ success: true, policy: savedPolicy });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Signup failed' });
+    res.status(500).json({ error: error.message || 'Failed to delete rule' });
   }
 });
 
-app.post('/api/auth/login', (req, res) => {
-  try {
-    const { email, password } = req.body ?? {};
-    const result = authenticateUser(String(email ?? ''), String(password ?? ''));
-    if (!result) {
-      return res.status(401).json({ error: 'Invalid email or password.' });
-    }
-    const session = createSession(result.user.id);
-    res.json({
-      success: true,
-      user: result.user,
-      token: session?.token,
-      expiresAt: session?.expiresAt,
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Login failed' });
-  }
+// 6e. Document & Agent Studio Native API Routes
+registerStudioRoutes(app, {
+  ai,
+  getPolicyForUser: (userId) => getUserPolicyFromPg(userId),
+  executors: {
+    executeLocal: executeLocalModel,
+    executeCloud: executeCloudModel,
+  },
 });
 
-app.get('/api/auth/me', (req, res) => {
-  const token = bearerToken(req);
-  const result = token ? getUserForToken(token) : null;
-  if (!result) {
-    return res.status(401).json({ error: 'Not authenticated.' });
-  }
-  const budget = getMonthlyBudgetStatus(result.user.id, result.user.monthlyBudgetUsd);
-  res.json({ user: result.user, monthlyBudget: budget });
-});
-
-// Demo SSO — server-side login for the seeded demo persona. Disabled in
-// production unless DEMO_SSO_ENABLED=true is set explicitly.
-app.post('/api/auth/demo-sso', (_req, res) => {
-  try {
-    if (process.env.NODE_ENV === 'production' && process.env.DEMO_SSO_ENABLED !== 'true') {
-      return res.status(404).json({ error: 'Demo SSO is disabled in production.' });
-    }
-    const demoEmail = 'alex.vance@cloud-vertex.ai';
-    const demoPassword = process.env.DEMO_PASSWORD || 'demo1234';
-    const result = authenticateUser(demoEmail, demoPassword);
-    if (!result) {
-      return res.status(500).json({ error: 'Demo account is unavailable.' });
-    }
-    const session = createSession(result.user.id);
-    res.json({
-      success: true,
-      user: result.user,
-      token: session?.token,
-      expiresAt: session?.expiresAt,
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message || 'Demo SSO failed' });
-  }
-});
-
-// Google OAuth 2.0 — real enterprise SSO (config via env; returns 501 when unconfigured)
-app.get('/api/auth/google', (req, res) => {
-  try {
-    if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
-      const wantsJson = (req.headers.accept || '').includes('application/json');
-      if (wantsJson) {
-        return res.status(501).json({
-          error: 'Google OAuth is not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (and GOOGLE_REDIRECT_URI) in the environment.',
-        });
-      }
-      return res.redirect('/?login_error=google_unconfigured');
-    }
-    const state = generateOAuthState();
-    issueState(state);
-    return res.redirect(buildConsentUrl(state));
-  } catch (error: any) {
-    res.status(500).json({ error: error.message || 'OAuth init failed' });
-  }
-});
-
-app.get('/api/auth/google/callback', (req, res) => {
-  const { code, state, error } = req.query as { code?: string; state?: string; error?: string };
-  if (error) {
-    return res.redirect('/?login_error=google_denied');
-  }
-  if (!code || !state || !consumeState(state)) {
-    return res.status(400).send('Invalid or expired OAuth state — please try again.');
-  }
-
-  (async () => {
-    try {
-      const tokens = await exchangeCodeForToken(code);
-      const profile = await fetchGoogleUserInfo(tokens.accessToken);
-      const user = findOrCreateOAuthUser({
-        email: profile.email,
-        name: profile.name,
-        organization: 'External / OAuth',
-        role: 'Member',
-      });
-      const session = createSession(user.id);
-      if (!session) {
-        return res.status(500).send('Could not create a session.');
-      }
-      // Redirect the browser to the SPA with the session token in the fragment (never sent to the server in logs)
-      return res.redirect(`/#oauth_token=${encodeURIComponent(session.token)}`);
-    } catch (err: any) {
-      logger.error({ err: err?.message }, 'Google OAuth callback failed');
-      return res.redirect('/?login_error=oauth_exchange_failed');
-    }
-  })();
-});
-
-app.post('/api/auth/logout', (req, res) => {
-  const token = bearerToken(req);
-  if (token) destroySession(token);
-  res.json({ success: true });
-});
-
-// 7. Secure Server-Side Routing Copilot Chatbot (Groq Backend with Multi-Model Fallback)
+// 7. Secure Server-Side Routing Copilot Chatbot (Env-configured Groq / Gemini Fallback)
 const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 const GROQ_CANDIDATE_MODELS = [
   'llama-3.1-8b-instant',
@@ -1629,14 +1213,11 @@ const GROQ_CANDIDATE_MODELS = [
   'llama-3.3-70b-versatile',
 ];
 
-app.post('/api/chat', requireAuth, async (req, res) => {
+app.post('/api/chat', requireAuth, async (req: AuthRequest, res) => {
   const startTime = Date.now();
   const { messages } = req.body;
-  const cleanMessages = sanitizeChatMessages(messages);
-  if (!cleanMessages) {
-    return res.status(400).json({
-      error: 'Messages must be an array of 1-50 items with valid role and content (max 4000 characters each).',
-    });
+  if (!messages || !Array.isArray(messages) || messages.length === 0) {
+    return res.status(400).json({ error: 'Valid messages array is required.' });
   }
 
   const systemMessage = {
@@ -1645,21 +1226,21 @@ app.post('/api/chat', requireAuth, async (req, res) => {
 Help the user analyze complex prompts, architect routing rules, evaluate cost vs reasoning trade-offs across local models (Llama 3.2, Qwen 2.5) and cloud tiers (Gemini Flash, Gemini Pro, GPT-4o), and optimize their prompt pipelines for maximum dollar reduction with zero quality degradation. Provide concise, mathematically rigorous, and production-ready answers with tabular formatting when comparing costs.`,
   };
 
+  const mergedTokenMap: Record<string, string> = {};
   const formattedMessages = [
     systemMessage,
-    ...cleanMessages.map((m) => ({
-      role: m.role,
-      content: m.content,
-    })),
+    ...messages.map((m: any) => {
+      const scrubbed = preprocessForCloudInference(m.content || '');
+      Object.assign(mergedTokenMap, scrubbed.tokenMap);
+      return {
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: scrubbed.sanitizedText,
+      };
+    }),
   ];
 
-  // Try Groq candidate models in sequence (only when a key is configured)
-  if (GROQ_API_KEY) {
-  for (const modelCandidate of GROQ_CANDIDATE_MODELS) {
-    if (groqBreaker.isOpen()) {
-      logger.warn('Groq circuit breaker open — skipping Groq candidates');
-      break;
-    }
+  // Try Groq candidate models only when GROQ_API_KEY is configured in environment
+  for (const modelCandidate of GROQ_API_KEY ? GROQ_CANDIDATE_MODELS : []) {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 4000);
@@ -1683,9 +1264,9 @@ Help the user analyze complex prompts, architect routing rules, evaluate cost vs
 
       if (groqRes.ok) {
         const groqData = (await groqRes.json()) as any;
-        const reply = groqData.choices?.[0]?.message?.content;
-        if (reply) {
-          groqBreaker.recordSuccess();
+        const rawReply = groqData.choices?.[0]?.message?.content;
+        if (rawReply) {
+          const reply = rehydratePiiText(rawReply, mergedTokenMap);
           const usage = groqData.usage || { prompt_tokens: 100, completion_tokens: 150, total_tokens: 250 };
           return res.json({
             reply,
@@ -1699,43 +1280,41 @@ Help the user analyze complex prompts, architect routing rules, evaluate cost vs
             provider: 'Groq (LPUs / Ultra-Fast Inference)',
           });
         }
-        groqBreaker.recordFailure();
-      } else {
-        groqBreaker.recordFailure();
       }
     } catch {
-      groqBreaker.recordFailure();
       // Continue to next candidate without breaking
     }
   }
-  }
 
   // Backup fallback via Gemini SDK
-  const lastUserPrompt = cleanMessages[cleanMessages.length - 1]?.content || 'Hello';
+  const rawLastUserPrompt = messages[messages.length - 1]?.content || 'Hello';
+  const lastUserScrub = preprocessForCloudInference(rawLastUserPrompt);
+  const lastUserPrompt = lastUserScrub.sanitizedText;
   if (ai) {
     try {
       const geminiRes = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: lastUserPrompt,
         config: {
           systemInstruction: systemMessage.content,
         },
       });
       if (geminiRes.text) {
+        const reply = rehydratePiiText(geminiRes.text, lastUserScrub.tokenMap);
         return res.json({
-          reply: geminiRes.text,
+          reply,
           latencyMs: Date.now() - startTime,
-          modelUsed: 'gemini-3.8-flash (NexusRoute Engine)',
+          modelUsed: 'gemini-4-hydrogen (NexusRoute Engine)',
           tokens: {
             input: estimateTokenCount(lastUserPrompt),
-            output: estimateTokenCount(geminiRes.text),
-            total: estimateTokenCount(lastUserPrompt) + estimateTokenCount(geminiRes.text),
+            output: estimateTokenCount(reply),
+            total: estimateTokenCount(lastUserPrompt) + estimateTokenCount(reply),
           },
           provider: 'Google Gemini',
         });
       }
     } catch (geminiErr: any) {
-      logger.warn({ err: geminiErr?.message }, 'Gemini fallback notice');
+      console.warn('Gemini fallback notice:', geminiErr?.message);
     }
   }
 
@@ -1855,25 +1434,14 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(
-      express.static(path.join(__dirname, 'dist'), {
-        maxAge: '1y',
-        immutable: true,
-        setHeaders: (res, filePath) => {
-          if (/\.html$/.test(filePath)) {
-            // HTML shells must revalidate so deploys propagate
-            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-          }
-        },
-      })
-    );
+    app.use(express.static(path.join(__dirname, 'dist')));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(__dirname, 'dist', 'index.html'));
     });
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    logger.info({ port: PORT }, 'NexusRoute server listening');
+    console.log(`NexusRoute Server running on http://0.0.0.0:${PORT}`);
   });
 }
 

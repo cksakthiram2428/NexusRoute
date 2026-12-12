@@ -4,8 +4,6 @@ import {
   RoutingAnalysis,
   RoutingPolicyConfig,
   RoutingRule,
-  RuleCondition,
-  RuleEvaluationResult,
   SubTask,
   TaskCategory,
 } from '../types/router';
@@ -18,6 +16,62 @@ import {
   FLAGSHIP_MODEL_ID,
   SUPPORTED_MODELS,
 } from './pricing';
+import { detectPiiPatterns } from './pii';
+
+export const DEFAULT_ROUTING_RULES: RoutingRule[] = [
+  {
+    id: 'rule-pii-zero-egress',
+    name: 'HIPAA / Zero-Egress PII Lock',
+    description: 'Confines any prompt containing SSN, patient records, GDPR, or confidential credentials to on-premise local inference.',
+    enabled: true,
+    priority: 1,
+    conditionType: 'pii_detected',
+    conditionValue: 'ssn,pii,hipaa,gdpr,patient,confidential,credit card',
+    targetModelId: DEFAULT_LOCAL_MODEL_ID,
+    reasonTemplate: 'Matched Zero-Egress Compliance Rule: sensitive identifiers confined to local edge hardware ($0 egress).',
+    hitCount: 3,
+    createdAt: '2026-11-01T09:00:00.000Z',
+  },
+  {
+    id: 'rule-math-proofs',
+    name: 'Formal Math & Deductive Proofs',
+    description: 'Escalates symbolic math, calculus, GSM8K word problems, and theorem proofs to Frontier reasoning.',
+    enabled: true,
+    priority: 2,
+    conditionType: 'category',
+    conditionValue: 'mathematical_reasoning',
+    targetModelId: FLAGSHIP_MODEL_ID,
+    reasonTemplate: 'Matched Mathematical Deduction Rule: symbolic verification requires Flagship reasoning fidelity.',
+    hitCount: 2,
+    createdAt: '2026-11-02T11:30:00.000Z',
+  },
+  {
+    id: 'rule-sql-schema',
+    name: 'SQL & Distributed Systems Engineering',
+    description: 'Routes PostgreSQL schemas, TypeScript async pipelines, and concurrency bugs to balanced Cloud Standard.',
+    enabled: true,
+    priority: 3,
+    conditionType: 'keyword_match',
+    conditionValue: 'postgresql,sql,schema,typescript,concurrency,deadlock,kubernetes',
+    targetModelId: DEFAULT_CLOUD_STANDARD_MODEL_ID,
+    reasonTemplate: 'Matched Systems Engineering Rule: production schema & code synthesis dispatched to Gemini 3.8 Flash.',
+    hitCount: 3,
+    createdAt: '2026-11-03T14:15:00.000Z',
+  },
+  {
+    id: 'rule-long-context-lite',
+    name: 'Long-Context Indexing Cap (>500 Tokens)',
+    description: 'Caps high-volume document indexing and summarization payloads to Flash-Lite to prevent token cost spikes.',
+    enabled: false,
+    priority: 4,
+    conditionType: 'token_length_gt',
+    conditionValue: '500',
+    targetModelId: DEFAULT_CLOUD_LITE_MODEL_ID,
+    reasonTemplate: 'Matched Long-Context Cap Rule: input exceeded 500 tokens, routed to Flash-Lite 1M context window.',
+    hitCount: 0,
+    createdAt: '2026-11-05T16:45:00.000Z',
+  },
+];
 
 export const DEFAULT_ROUTING_POLICY: RoutingPolicyConfig = {
   preset: 'balanced',
@@ -28,6 +82,7 @@ export const DEFAULT_ROUTING_POLICY: RoutingPolicyConfig = {
   latencyBudgetMs: 2500,
   enableFallbackCascade: true,
   customOllamaUrl: 'http://localhost:11434',
+  customRules: DEFAULT_ROUTING_RULES,
 };
 
 // Heuristic keyword & regex pattern lists
@@ -63,9 +118,62 @@ const MULTI_PART_PATTERNS = [
 ];
 
 const PRIVACY_PATTERNS = [
-  /pii|ssn|social security|credit card|confidential|patient medical record|hipaa|gdpr/i,
+  /pii|ssn|social security|credit card|confidential|patient medical record|hipaa|gdpr|healthid/i,
   /internal only|do not send to cloud|proprietary|non-disclosure/i,
 ];
+
+export function evaluateRoutingRule(
+  rule: RoutingRule,
+  cleanPrompt: string,
+  overallComplexity: number,
+  detectedCategory: TaskCategory,
+  inputTokens: number,
+  hasPrivacyKeywords: boolean
+): boolean {
+  if (!rule.enabled) return false;
+  const val = (rule.conditionValue || '').trim();
+
+  switch (rule.conditionType) {
+    case 'pii_detected': {
+      if (hasPrivacyKeywords) return true;
+      if (!val) return false;
+      const keywords = val.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean);
+      const lower = cleanPrompt.toLowerCase();
+      return keywords.some((k) => lower.includes(k));
+    }
+    case 'keyword_match': {
+      if (!val) return false;
+      const keywords = val.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean);
+      const lower = cleanPrompt.toLowerCase();
+      return keywords.some((k) => lower.includes(k));
+    }
+    case 'regex': {
+      if (!val) return false;
+      try {
+        const re = new RegExp(val, 'i');
+        return re.test(cleanPrompt);
+      } catch {
+        return false;
+      }
+    }
+    case 'category':
+      return detectedCategory === val;
+    case 'complexity_gte': {
+      const num = Number(val);
+      return !Number.isNaN(num) && overallComplexity >= num;
+    }
+    case 'complexity_lte': {
+      const num = Number(val);
+      return !Number.isNaN(num) && overallComplexity <= num;
+    }
+    case 'token_length_gt': {
+      const num = Number(val);
+      return !Number.isNaN(num) && inputTokens > num;
+    }
+    default:
+      return false;
+  }
+}
 
 export function analyzeComplexity(
   prompt: string,
@@ -97,13 +205,28 @@ export function analyzeComplexity(
     baseScore += 8;
   }
 
-  // Signal 2: Privacy / Zero-Egress Requirements
-  const hasPrivacyKeywords = PRIVACY_PATTERNS.some((p) => p.test(cleanPrompt));
+  // Signal 2: Privacy / Zero-Egress Requirements & Regex PII Pre-Scan
+  const regexPii = detectPiiPatterns(cleanPrompt);
+  const hasSsnPattern = regexPii.counts.ssn > 0;
+  const hasPrivacyKeywords =
+    PRIVACY_PATTERNS.some((p) => p.test(cleanPrompt)) || hasSsnPattern;
+
   if (hasPrivacyKeywords || policy.privacyStrictLocal) {
     signals.push({
-      name: 'Zero-Egress / PII Constraint',
+      name: hasSsnPattern
+        ? 'Zero-Egress / Regex SSN Match'
+        : 'Zero-Egress / PII Constraint',
       weight: -100, // Forces local
-      description: 'Contains sensitive or local-only compliance cues; egress restricted.',
+      description: hasSsnPattern
+        ? `Detected ${regexPii.counts.ssn} SSN pattern(s) via regex scanner; confined to local edge hardware.`
+        : 'Contains sensitive or local-only compliance cues; egress restricted.',
+      triggered: true,
+    });
+  } else if (regexPii.counts.email > 0 || regexPii.counts.phone > 0) {
+    signals.push({
+      name: 'Regex PII Anonymizer Pre-Check',
+      weight: 0,
+      description: `Detected ${regexPii.counts.email} email(s) and ${regexPii.counts.phone} phone number(s); regex anonymization runs prior to any cloud dispatch.`,
       triggered: true,
     });
   }
@@ -158,10 +281,10 @@ export function analyzeComplexity(
     baseScore += 35;
   }
 
-  // Bound overall score between 5 and 99
+  // Bound overall score between 5 and 98
   let overallComplexity = Math.max(5, Math.min(98, Math.round(baseScore)));
 
-  // Force local if privacy triggered
+  // Force local cap if privacy triggered
   if (hasPrivacyKeywords || policy.privacyStrictLocal) {
     overallComplexity = Math.min(overallComplexity, policy.localThreshold);
   }
@@ -188,8 +311,40 @@ export function analyzeComplexity(
   let recommendedModelId = FLAGSHIP_MODEL_ID;
   let routingPolicyMatched = 'Standard Quality Guarantee';
   let routingRationale = '';
+  let matchedRuleId: string | undefined;
+  let matchedRuleName: string | undefined;
 
-  if (hasPrivacyKeywords || policy.privacyStrictLocal) {
+  // Evaluate priority-ordered custom admin routing rules first
+  const activeRules = [...(policy.customRules || [])]
+    .filter((r) => r.enabled)
+    .sort((a, b) => a.priority - b.priority);
+
+  const matchedRule = policy.privacyStrictLocal
+    ? undefined
+    : activeRules.find((rule) =>
+        evaluateRoutingRule(rule, cleanPrompt, overallComplexity, detectedCategory, inputTokens, hasPrivacyKeywords)
+      );
+
+  if (policy.privacyStrictLocal && hasPrivacyKeywords) {
+    recommendedModelTier = 'local';
+    recommendedModelId = DEFAULT_LOCAL_MODEL_ID;
+    routingPolicyMatched = 'Rule: Zero-Egress Privacy Strict';
+    routingRationale = 'Global strict Zero-Egress lock active with PII cues detected. Confined to local edge hardware ($0 cost, zero cloud transfer).';
+  } else if (matchedRule) {
+    const targetSpec = SUPPORTED_MODELS.find((m) => m.id === matchedRule.targetModelId);
+    recommendedModelId = targetSpec ? targetSpec.id : matchedRule.targetModelId;
+    recommendedModelTier = targetSpec ? targetSpec.tier : 'cloud_standard';
+    matchedRuleId = matchedRule.id;
+    matchedRuleName = matchedRule.name;
+    routingPolicyMatched = `Admin Rule #${matchedRule.priority}: ${matchedRule.name}`;
+    routingRationale = `${matchedRule.reasonTemplate} (Complexity ${overallComplexity}/100, Category: ${detectedCategory.replace(/_/g, ' ')})`;
+    signals.push({
+      name: `Admin Rule: ${matchedRule.name}`,
+      weight: 0,
+      description: `Matched priority-${matchedRule.priority} rule (${matchedRule.conditionType}: "${matchedRule.conditionValue}") → routed to ${recommendedModelId}.`,
+      triggered: true,
+    });
+  } else if (hasPrivacyKeywords || policy.privacyStrictLocal) {
     recommendedModelTier = 'local';
     recommendedModelId = DEFAULT_LOCAL_MODEL_ID;
     routingPolicyMatched = 'Rule: Zero-Egress Privacy Strict';
@@ -198,12 +353,17 @@ export function analyzeComplexity(
     recommendedModelTier = 'local';
     recommendedModelId = DEFAULT_LOCAL_MODEL_ID;
     routingPolicyMatched = `Complexity Score (${overallComplexity}) <= Local Threshold (${policy.localThreshold})`;
-    routingRationale = `Lightweight task detected (${detectedCategory.replace('_', ' ')}). Fast local model provides identical output quality at 100% cost reduction ($0 cost).`;
-  } else if (overallComplexity <= policy.cloudLiteThreshold) {
+    routingRationale = `Lightweight deterministic task detected (${detectedCategory.replace(/_/g, ' ')}). Fast local model provides identical output quality at 100% cost reduction ($0 cost).`;
+  } else if (overallComplexity <= Math.min(policy.cloudLiteThreshold, 55)) {
     recommendedModelTier = 'cloud_lite';
     recommendedModelId = DEFAULT_CLOUD_LITE_MODEL_ID;
+    routingPolicyMatched = `Complexity Score (${overallComplexity}) <= Cloud Lite Cutoff (${Math.min(policy.cloudLiteThreshold, 55)})`;
+    routingRationale = `Moderate task routed to Gemini 3.1 Flash-Lite for high-throughput sub-320ms latency and 94% savings vs Flagship.`;
+  } else if (overallComplexity <= policy.cloudLiteThreshold) {
+    recommendedModelTier = 'cloud_standard';
+    recommendedModelId = DEFAULT_CLOUD_STANDARD_MODEL_ID;
     routingPolicyMatched = `Complexity Score (${overallComplexity}) <= Standard Threshold (${policy.cloudLiteThreshold})`;
-    routingRationale = `Moderate reasoning task. Routed to Gemini Flash-Lite for sub-350ms response latency and 94% cost savings vs flagship.`;
+    routingRationale = `Mid-high structured reasoning task routed to Gemini 3.8 Flash ($0.15/1M) balancing accuracy and 88% cost reduction vs Flagship.`;
   } else {
     recommendedModelTier = 'cloud_flagship';
     recommendedModelId = FLAGSHIP_MODEL_ID;
@@ -234,6 +394,8 @@ export function analyzeComplexity(
     recommendedModelTier,
     routingPolicyMatched,
     routingRationale,
+    matchedRuleId,
+    matchedRuleName,
     confidenceScore: Number((0.88 + (Math.abs(50 - overallComplexity) / 100) * 0.11).toFixed(2)),
     estimatedInputTokens: inputTokens,
     estimatedOutputTokens,
@@ -241,196 +403,6 @@ export function analyzeComplexity(
     baselineFlagshipCost,
     projectedSavingsPercent: Math.max(0, projectedSavingsPercent),
   };
-}
-
-// ---------------------------------------------------------------------------
-// Governance Rules Engine
-// ---------------------------------------------------------------------------
-
-interface RuleEvaluationContext {
-  prompt: string;
-  category: TaskCategory;
-  complexity: number;
-  tokens: number;
-  tier: ModelTier;
-}
-
-const RULE_TIER_TARGETS: Record<string, ModelTier> = {
-  force_local: 'local',
-  force_cloud_lite: 'cloud_lite',
-  force_cloud_standard: 'cloud_standard',
-  force_flagship: 'cloud_flagship',
-};
-
-function tierOfModel(modelId: string): ModelTier {
-  const spec = SUPPORTED_MODELS.find((m) => m.id === modelId);
-  return spec ? spec.tier : 'cloud_standard';
-}
-
-export function evaluateRuleCondition(condition: RuleCondition, ctx: RuleEvaluationContext): boolean {
-  let fieldValue: string | number;
-  switch (condition.field) {
-    case 'prompt_contains':
-      fieldValue = ctx.prompt;
-      break;
-    case 'category':
-      fieldValue = ctx.category;
-      break;
-    case 'complexity':
-      fieldValue = ctx.complexity;
-      break;
-    case 'token_count':
-      fieldValue = ctx.tokens;
-      break;
-    case 'model_tier':
-      fieldValue = ctx.tier;
-      break;
-    default:
-      return false;
-  }
-
-  switch (condition.operator) {
-    case 'equals':
-      return String(fieldValue).toLowerCase() === String(condition.value).toLowerCase();
-    case 'contains':
-      return String(fieldValue).toLowerCase().includes(String(condition.value).toLowerCase());
-    case 'gte':
-      return Number(fieldValue) >= Number(condition.value);
-    case 'lte':
-      return Number(fieldValue) <= Number(condition.value);
-    case 'gt':
-      return Number(fieldValue) > Number(condition.value);
-    case 'lt':
-      return Number(fieldValue) < Number(condition.value);
-    default:
-      return false;
-  }
-}
-
-/**
- * Applies enabled governance rules (priority order) to a routing analysis.
- * Rules can force a tier, boost the complexity score, or block the prompt.
- */
-export function applyRoutingRules(
-  analysis: RoutingAnalysis,
-  prompt: string,
-  rules: RoutingRule[],
-  policy: RoutingPolicyConfig = DEFAULT_ROUTING_POLICY
-): RuleEvaluationResult {
-  const working: RoutingAnalysis = {
-    ...analysis,
-    complexitySignals: [...analysis.complexitySignals],
-  };
-  const appliedRuleIds: string[] = [];
-  let blocked = false;
-  let blockReason: string | undefined;
-
-  const ctx: RuleEvaluationContext = {
-    prompt,
-    category: working.detectedCategory,
-    complexity: working.overallComplexity,
-    tokens: working.estimatedInputTokens,
-    tier: working.recommendedModelTier,
-  };
-
-  const activeRules = [...rules]
-    .filter((rule) => rule.enabled)
-    .sort((a, b) => a.priority - b.priority);
-
-  for (const rule of activeRules) {
-    if (blocked) break;
-
-    const allConditionsMet =
-      rule.conditions.length > 0 && rule.conditions.every((condition) => evaluateRuleCondition(condition, ctx));
-    if (!allConditionsMet) continue;
-
-    appliedRuleIds.push(rule.id);
-
-    for (const action of rule.actions) {
-      switch (action.type) {
-        case 'force_local':
-        case 'force_cloud_lite':
-        case 'force_cloud_standard':
-        case 'force_flagship': {
-          const targetModelId = action.targetModelId;
-          const resolvedModelId = targetModelId && SUPPORTED_MODELS.some((m) => m.id === targetModelId)
-            ? targetModelId
-            : undefined;
-          working.recommendedModelTier = resolvedModelId
-            ? tierOfModel(resolvedModelId)
-            : RULE_TIER_TARGETS[action.type];
-          working.recommendedModelId =
-            resolvedModelId ||
-            (working.recommendedModelTier === 'local'
-              ? DEFAULT_LOCAL_MODEL_ID
-              : working.recommendedModelTier === 'cloud_lite'
-                ? DEFAULT_CLOUD_LITE_MODEL_ID
-                : working.recommendedModelTier === 'cloud_standard'
-                  ? DEFAULT_CLOUD_STANDARD_MODEL_ID
-                  : FLAGSHIP_MODEL_ID);
-          working.routingPolicyMatched = `Rule: ${rule.name}`;
-          working.routingRationale = `${working.routingRationale}\n[Rule Engine] "${rule.name}" enforced: ${action.reason}`;
-          break;
-        }
-
-        case 'boost_signal': {
-          const weight = action.signalWeight ?? 10;
-          // Zero-egress confinement wins: PII/local-pinned prompts stay local
-          // even when a rule boosts their complexity score.
-          const privacyLocked =
-            working.complexitySignals.some((s) => /privacy|pii|zero-egress/i.test(s.name)) ||
-            policy.privacyStrictLocal === true;
-
-          working.complexitySignals.push({
-            name: action.signalName || `Governance Signal: ${rule.name}`,
-            weight,
-            description: action.reason,
-            triggered: true,
-          });
-
-          if (privacyLocked) {
-            working.overallComplexity = Math.max(
-              5,
-              Math.min(policy.localThreshold, Math.round(working.overallComplexity + weight))
-            );
-            working.recommendedModelTier = 'local';
-            working.recommendedModelId = DEFAULT_LOCAL_MODEL_ID;
-            working.routingPolicyMatched = `Rule: ${rule.name}`;
-            working.routingRationale = `${working.routingRationale}\n[Rule Engine] "${rule.name}" boosted the signal but the PII lock confined execution to local: ${action.reason}`;
-            break;
-          }
-
-          working.overallComplexity = Math.max(5, Math.min(98, working.overallComplexity + weight));
-          // Re-derive the tier from policy thresholds after the score shift
-          if (working.overallComplexity <= policy.localThreshold) {
-            working.recommendedModelTier = 'local';
-            working.recommendedModelId = DEFAULT_LOCAL_MODEL_ID;
-          } else if (working.overallComplexity <= policy.cloudLiteThreshold) {
-            working.recommendedModelTier = 'cloud_lite';
-            working.recommendedModelId = DEFAULT_CLOUD_LITE_MODEL_ID;
-          } else {
-            working.recommendedModelTier = 'cloud_flagship';
-            working.recommendedModelId = FLAGSHIP_MODEL_ID;
-          }
-          working.routingPolicyMatched = `Rule: ${rule.name}`;
-          working.routingRationale = `${working.routingRationale}\n[Rule Engine] "${rule.name}" adjusted complexity to ${working.overallComplexity}: ${action.reason}`;
-          break;
-        }
-
-        case 'block_prompt':
-          blocked = true;
-          blockReason = action.reason;
-          working.routingRationale = `${working.routingRationale}\n[Rule Engine] BLOCKED by "${rule.name}": ${action.reason}`;
-          break;
-      }
-    }
-
-    // Refresh context so subsequent rules evaluate against mutated state
-    ctx.complexity = working.overallComplexity;
-    ctx.tier = working.recommendedModelTier;
-  }
-
-  return { analysis: working, blocked, blockReason, appliedRuleIds };
 }
 
 /**

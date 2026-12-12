@@ -1,30 +1,26 @@
-import React, { useState } from 'react';
-import { authHeaders } from '../lib/authHeader';
+import React, { useState, useEffect } from 'react';
 import {
-  Split,
-  Layers,
-  ArrowRight,
-  TrendingDown,
-  Clock,
-  Coins,
   Cpu,
-  CheckCircle2,
   GitMerge,
-  Sparkles,
-  ArrowDown,
-  Shield,
   Zap,
   GitBranch,
+  Lock,
 } from 'lucide-react';
+import { Button as GlisseButton } from 'glisse';
 import { ModelSpec, RoutingPolicyConfig, SubTask } from '../types/router';
 import { decomposePrompt } from '../lib/classifier';
 import { formatUsd } from '../lib/pricing';
 import { ActiveTab } from './Header';
 import { TopPanelBar, BottomNextStep } from './PanelNavigation';
+import { LayeredRevealCurtain } from './LayeredRevealCurtain';
+import { UserSession } from './LoginPage';
+import { authFetch } from '../lib/firebase';
 
 interface MultiPartDecomposerProps {
   models: ModelSpec[];
   policy: RoutingPolicyConfig;
+  currentUser?: UserSession | null;
+  onSignIn?: () => Promise<void>;
   onNavigate?: (tab: ActiveTab) => void;
 }
 
@@ -44,8 +40,9 @@ const MULTI_PART_PRESETS = [
 ];
 
 export const MultiPartDecomposer: React.FC<MultiPartDecomposerProps> = ({
-  models,
   policy,
+  currentUser,
+  onSignIn,
   onNavigate,
 }) => {
   const [prompt, setPrompt] = useState(MULTI_PART_PRESETS[0].prompt);
@@ -54,6 +51,16 @@ export const MultiPartDecomposer: React.FC<MultiPartDecomposerProps> = ({
   );
   const [isProcessing, setIsProcessing] = useState(false);
   const [executionResult, setExecutionResult] = useState<any | null>(null);
+  const [needsAuth, setNeedsAuth] = useState(false);
+  const [execError, setExecError] = useState<string | null>(null);
+  const [runPulse, setRunPulse] = useState(false);
+
+  useEffect(() => {
+    if (currentUser) {
+      setNeedsAuth(false);
+      setExecError(null);
+    }
+  }, [currentUser]);
 
   const handleDecompose = (customPrompt?: string) => {
     const text = customPrompt || prompt;
@@ -63,19 +70,33 @@ export const MultiPartDecomposer: React.FC<MultiPartDecomposerProps> = ({
   };
 
   const handleRunPipeline = async () => {
+    if (!currentUser) {
+      setNeedsAuth(true);
+      return;
+    }
+
     setIsProcessing(true);
+    setExecError(null);
+    setNeedsAuth(false);
     try {
-      const res = await fetch('/api/route/execute', {
+      const res = await authFetch('/api/route/execute', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ prompt, policyOverride: policy }),
       });
-      if (res.ok) {
-        const trace = await res.json();
-        setExecutionResult(trace);
+      if (res.status === 401) {
+        setNeedsAuth(true);
+        return;
       }
-    } catch (err) {
-      console.error('Multi-part execution failed:', err);
+      const trace = await res.json();
+      if (!res.ok) {
+        setExecError(trace.error || 'Failed to dispatch split pipeline.');
+        return;
+      }
+      setExecutionResult(trace);
+      setRunPulse(true);
+      setTimeout(() => setRunPulse(false), 600);
+    } catch (err: any) {
+      setExecError(err?.message || 'Multi-part execution failed.');
     } finally {
       setIsProcessing(false);
     }
@@ -88,249 +109,268 @@ export const MultiPartDecomposer: React.FC<MultiPartDecomposerProps> = ({
       ? Math.round(((totalFlagshipCost - totalDecomposedCost) / totalFlagshipCost) * 100)
       : 0;
 
-  const getTierBadge = (tier: string) => {
-    switch (tier) {
-      case 'local':
-        return 'text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-700/60';
-      case 'cloud_lite':
-        return 'text-sky-800 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-700/60';
-      case 'cloud_standard':
-        return 'text-blue-800 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-700/60';
-      case 'cloud_flagship':
-        return 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-700/60';
-      default:
-        return 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700';
-    }
-  };
-
   return (
-    <div className="space-y-6">
-      {/* Top Breadcrumb & Step Navigation */}
+    <div className="space-y-8">
       {onNavigate && <TopPanelBar currentTab="decomposer" onNavigate={onNavigate} />}
 
-      {/* Header Banner - Standardized executive banner */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-white/80 dark:bg-slate-900/80 border border-[#CBD8E8] dark:border-slate-800 shadow-xs backdrop-blur-xl flex flex-col md:flex-row md:items-center justify-between gap-6 transition-colors">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-[#0F1B31] dark:bg-sky-500 text-white dark:text-slate-950 flex items-center justify-center shadow-xs">
-              <Split className="w-5 h-5" />
+      <LayeredRevealCurtain className="space-y-8">
+        {/* Editorial Header */}
+        <div
+          data-curtain-item
+          className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b editorial-hairline"
+        >
+          <div className="space-y-2.5 max-w-2xl">
+            <div className="typo-overline">
+              03 / Parallel Query Splitter · {subTasks.length} Dispatched Nodes
             </div>
-            <h2 className="text-xl sm:text-2xl font-[520] tracking-[-0.03em] text-[#020C21] dark:text-slate-100 font-display">
-              Multi-Part Request Decomposition & Synthesis
-            </h2>
+            <h1 className="typo-h1">Multi-Part Request Decomposition & Synthesis</h1>
+            <p className="typo-lead">
+              Partitions compound queries into discrete sub-tasks, routes each lane to the lightest capable tier, and synthesizes one unified answer.
+            </p>
           </div>
-          <p className="text-xs text-[#59627E] dark:text-slate-400 max-w-2xl leading-relaxed font-sans">
-            Splits multi-part compound queries into discrete sub-tasks, dispatches each to the
-            cheapest capable model tier (Local Edge for extraction, Gemini Flash for code, Gemini
-            Pro for deep reasoning), and seamlessly merges the result.
-          </p>
+
+          <div className="flex items-center gap-3 glisse-shell shrink-0">
+            <GlisseButton
+              variant="filled"
+              size="md"
+              tint="#E84D1C"
+              loading={isProcessing}
+              onClick={handleRunPipeline}
+              className={`tactile-press group !min-h-[44px] !px-6 !py-2.5 !h-auto !text-[13px] !font-semibold !text-white cursor-pointer ${
+                runPulse ? 'pulse-confirm' : ''
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Zap className="w-3.5 h-3.5 fill-current transition-transform duration-150 group-hover:scale-110" />
+                <span>{isProcessing ? 'Dispatching Sub-Tasks...' : 'Execute Split & Merge Pipeline'}</span>
+              </span>
+            </GlisseButton>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleRunPipeline}
-            disabled={isProcessing}
-            className="px-5 py-2.5 rounded-full bg-[#0F1B31] dark:bg-sky-500 hover:bg-[#1A2B45] dark:hover:bg-sky-400 text-white dark:text-slate-950 font-[520] text-xs transition-all flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
-          >
-            {isProcessing ? (
-              <>
-                <div className="w-3.5 h-3.5 border-2 border-white dark:border-slate-950 border-t-transparent rounded-full animate-spin"></div>
-                <span>Dispatching Sub-Tasks...</span>
-              </>
-            ) : (
-              <>
-                <Zap className="w-3.5 h-3.5 text-emerald-400 dark:text-slate-950 fill-current" />
-                <span>Execute Split & Merge Pipeline</span>
-              </>
+        {needsAuth && (
+          <div className="p-4 rounded-2xl surface-concrete border border-[#E84D1C]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-[13px]">
+              <Lock className="w-4 h-4 text-[#E84D1C] shrink-0" />
+              <span className="text-[#121417] dark:text-[#F3EFEA]">
+                Sign in with Google to execute parallel model nodes and synthesize responses.
+              </span>
+            </div>
+            {onSignIn && (
+              <button
+                type="button"
+                onClick={() => onSignIn()}
+                className="px-4 py-2 rounded-xl bg-[#E84D1C] text-white text-xs font-semibold cursor-pointer shrink-0"
+              >
+                Sign in with Google
+              </button>
             )}
-          </button>
-        </div>
-      </div>
+          </div>
+        )}
 
-      {/* 3D DAG Pipeline Topology Visualizer Figure */}
-      <div className="p-5 bg-white/80 dark:bg-slate-900/80 rounded-3xl border border-[#CBD8E8] dark:border-slate-800 space-y-4 shadow-xs backdrop-blur-xl transition-colors">
-        <div className="flex items-center justify-between text-xs font-mono text-[#59627E] dark:text-slate-400 flex-wrap gap-2">
-          <span className="flex items-center gap-1.5 font-bold">
-            <GitBranch className="w-3.5 h-3.5 text-[#0F1B31] dark:text-sky-400 shrink-0" />
-            <span>3D Directed Acyclic Graph (DAG) Parallel Split Architecture</span>
-          </span>
-          <span className="text-emerald-700 dark:text-emerald-400 font-bold shrink-0">
-            Composite Net Reduction: ~{overallSavingsPercent}%
-          </span>
-        </div>
+        {execError && (
+          <div className="p-3 rounded-xl bg-[#E84D1C]/10 border border-[#E84D1C]/35 text-[13px] text-[#E84D1C]">
+            {execError}
+          </div>
+        )}
 
-        <div className="relative min-h-[130px] sm:h-28 bg-[#E6EDF6]/30 dark:bg-slate-950/60 rounded-2xl border border-[#CBD8E8] dark:border-slate-700/60 p-3 flex flex-col sm:flex-row items-center justify-between gap-3 overflow-hidden">
-          <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#0f172a_1px,transparent_1px)] [background-size:12px_12px]"></div>
-
-          {/* Ingestion Node */}
-          <div className="relative z-10 p-2 rounded-xl bg-[#0F1B31] dark:bg-sky-500 text-white dark:text-slate-950 text-center text-xs font-mono shadow-xs shrink-0 w-full sm:w-auto">
-            <div className="text-[10px] text-slate-300 dark:text-slate-900">Incoming</div>
-            <div className="font-bold">Prompt</div>
+        {/* Architectural DAG Parallel Split Stage */}
+        <div
+          data-curtain-item
+          className="surface-concrete rounded-[28px] border editorial-hairline p-6 sm:p-8 space-y-5"
+        >
+          <div className="flex items-center justify-between text-xs font-mono text-[#585B60] dark:text-[#989690] flex-wrap gap-2 pb-3 border-b editorial-hairline">
+            <span className="flex items-center gap-2 font-semibold text-[#121417] dark:text-[#F3EFEA]">
+              <GitBranch className="w-4 h-4 text-[#E84D1C] shrink-0" />
+              <span>Directed Acyclic Graph (DAG) Split Topology</span>
+            </span>
+            <span className="tag-transparent text-[#E84D1C] font-bold shrink-0">
+              Composite Net Reduction: ~{overallSavingsPercent}%
+            </span>
           </div>
 
-          {/* Fork lines */}
-          <div className="relative z-10 flex-1 px-1 sm:px-3 flex flex-col justify-between h-full py-1 w-full space-y-1.5 sm:space-y-0">
-            <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono border-b border-dashed border-[#CBD8E8] dark:border-slate-800 pb-1 gap-2">
-              <span className="text-[#59627E] dark:text-slate-400 truncate">Part 1 (Deterministic Parse)</span>
-              <span className="text-emerald-700 dark:text-emerald-400 font-bold shrink-0">→ Edge Llama 3.2 ($0.00)</span>
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 py-2">
+            <div className="px-5 py-3.5 rounded-2xl obsidian-stage text-center font-mono shrink-0 w-full sm:w-auto">
+              <div className="text-[11px] uppercase tracking-wider text-[#989690]">Incoming</div>
+              <div className="font-bold text-sm text-white">Prompt</div>
             </div>
-            <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono border-b border-dashed border-[#CBD8E8] dark:border-slate-800 pb-1 gap-2">
-              <span className="text-[#59627E] dark:text-slate-400 truncate">Part 2 (Code / Schema)</span>
-              <span className="text-[#020C21] dark:text-sky-300 font-bold shrink-0">→ Flash-Lite ($0.075)</span>
+
+            <div className="flex-1 px-1 sm:px-4 w-full space-y-3">
+              <div className="flex items-center justify-between text-xs font-mono border-b border-dashed editorial-hairline pb-2 gap-2">
+                <span className="text-[#585B60] dark:text-[#989690] truncate">
+                  Part 1 (Deterministic Parse)
+                </span>
+                <span className="text-[#121417] dark:text-[#F3EFEA] font-semibold shrink-0">
+                  → Edge Llama 3.2 ($0.00)
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-xs font-mono border-b border-dashed editorial-hairline pb-2 gap-2">
+                <span className="text-[#585B60] dark:text-[#989690] truncate">
+                  Part 2 (Code / Schema)
+                </span>
+                <span className="text-[#121417] dark:text-[#F3EFEA] font-semibold shrink-0">
+                  → Flash-Lite ($0.075)
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-xs font-mono gap-2">
+                <span className="text-[#585B60] dark:text-[#989690] truncate">
+                  Part 3 (Deductive Reason)
+                </span>
+                <span className="text-[#E84D1C] font-bold shrink-0">→ Pro Flagship ($1.25)</span>
+              </div>
             </div>
-            <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono gap-2">
-              <span className="text-[#59627E] dark:text-slate-400 truncate">Part 3 (Deductive Reason)</span>
-              <span className="text-amber-800 dark:text-amber-400 font-bold shrink-0">→ Pro Flagship ($1.25)</span>
+
+            <div className="px-5 py-3.5 rounded-2xl bg-[#E84D1C] text-white text-center font-mono shrink-0 w-full sm:w-auto">
+              <div className="text-[11px] uppercase tracking-wider opacity-90">Synthesized</div>
+              <div className="font-bold text-sm">Output</div>
             </div>
           </div>
 
-          {/* Merge Synthesis Node */}
-          <div className="relative z-10 p-2 rounded-xl bg-emerald-600 text-white text-center text-xs font-mono shadow-xs shrink-0 w-full sm:w-auto">
-            <div className="text-[10px] text-emerald-100">Synthesized</div>
-            <div className="font-bold">Output</div>
+          <div className="pt-3 border-t editorial-hairline flex items-center gap-5 flex-wrap text-xs">
+            <span className="typo-label">Scenarios:</span>
+            {MULTI_PART_PRESETS.map((preset, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => {
+                  setPrompt(preset.prompt);
+                  handleDecompose(preset.prompt);
+                }}
+                className={`tag-transparent underline underline-offset-4 transition-colors font-mono text-[13px] cursor-pointer ${
+                  prompt === preset.prompt
+                    ? 'text-[#E84D1C] font-semibold'
+                    : 'text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA]'
+                }`}
+              >
+                {preset.name}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Presets */}
-        <div className="pt-2 border-t border-[#E6EDF6] dark:border-slate-800 flex items-center gap-2 flex-wrap text-xs">
-          <span className="text-[#59627E] dark:text-slate-400 font-mono">Select Scenario:</span>
-          {MULTI_PART_PRESETS.map((preset, idx) => (
+        {/* Unboxed Composite Input Section */}
+        <div data-curtain-item className="space-y-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <label className="typo-label">Composite Multi-Part Prompt</label>
             <button
-              key={idx}
-              onClick={() => {
-                setPrompt(preset.prompt);
-                handleDecompose(preset.prompt);
-              }}
-              className="px-3.5 py-1.5 rounded-full bg-[#E6EDF6] dark:bg-slate-800 hover:bg-white dark:hover:bg-slate-700 border border-[#CBD8E8] dark:border-slate-700 text-[#020C21] dark:text-slate-200 transition-colors font-medium text-xs cursor-pointer shadow-xs"
+              type="button"
+              onClick={() => handleDecompose()}
+              className="tag-transparent text-xs text-[#E84D1C] hover:underline font-mono font-semibold cursor-pointer"
             >
-              {preset.name}
+              Re-Decompose Parts →
             </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Composite Input Box */}
-      <div className="bg-white/80 dark:bg-slate-900/80 border border-[#CBD8E8] dark:border-slate-800 rounded-3xl p-6 space-y-3 shadow-xs backdrop-blur-xl">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <label className="text-xs font-semibold uppercase tracking-wider text-[#59627E] dark:text-slate-400 font-mono">
-            Composite Multi-Part Prompt
-          </label>
-          <button
-            onClick={() => handleDecompose()}
-            className="text-xs text-[#0F1B31] dark:text-sky-400 hover:underline font-mono font-semibold transition-colors cursor-pointer"
-          >
-            Re-Decompose Parts →
-          </button>
-        </div>
-
-        <textarea
-          value={prompt}
-          onChange={(e) => {
-            setPrompt(e.target.value);
-            handleDecompose(e.target.value);
-          }}
-          rows={5}
-          className="w-full bg-[#E6EDF6]/40 dark:bg-slate-950/60 border border-[#CBD8E8] dark:border-slate-700 rounded-2xl p-4 text-xs text-[#020C21] dark:text-slate-100 placeholder-[#59627E] dark:placeholder-slate-400 font-mono leading-relaxed focus:bg-white dark:focus:bg-slate-950 focus:outline-none focus:border-[#0F1B31] dark:focus:border-sky-500"
-        />
-      </div>
-
-      {/* Visual Pipeline Decomposition Cards */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between flex-wrap gap-3">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[#59627E] dark:text-slate-400 font-mono flex items-center gap-2">
-            <Cpu className="w-4 h-4 text-[#0F1B31] dark:text-sky-400" />
-            <span>Sub-Task Routing Matrix ({subTasks.length} Dispatched Nodes)</span>
           </div>
 
-          <div className="flex items-center gap-3 text-xs font-mono flex-wrap">
-            <div className="text-[#59627E] dark:text-slate-400">
-              Single-Model Flagship Cost: <span className="line-through">{formatUsd(totalFlagshipCost)}</span>
+          <textarea
+            value={prompt}
+            onChange={(e) => {
+              setPrompt(e.target.value);
+              handleDecompose(e.target.value);
+            }}
+            rows={5}
+            className="w-full panel-input rounded-2xl p-4 text-[13px] sm:text-sm font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#E84D1C]"
+          />
+        </div>
+
+        {/* Sub-Task Routing Matrix — Flat Hairline Columns */}
+        <div data-curtain-item className="space-y-5 pt-2 border-t editorial-hairline">
+          <div className="flex items-center justify-between flex-wrap gap-3 pt-4">
+            <div className="typo-label flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-[#E84D1C]" />
+              <span>Sub-Task Routing Matrix ({subTasks.length} Dispatched Nodes)</span>
             </div>
-            <div className="text-emerald-800 dark:text-emerald-300 font-bold bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 rounded-lg border border-emerald-200 dark:border-emerald-700/60">
-              Decomposed Cost: {formatUsd(totalDecomposedCost)} ({overallSavingsPercent}% Saved)
+
+            <div className="flex items-center gap-5 text-[13px] font-mono flex-wrap">
+              <span className="text-[#585B60] dark:text-[#989690]">
+                Baseline: <span className="line-through">{formatUsd(totalFlagshipCost)}</span>
+              </span>
+              <span className="tag-transparent text-[#E84D1C] font-bold">
+                Decomposed: {formatUsd(totalDecomposedCost)} ({overallSavingsPercent}% Saved)
+              </span>
             </div>
           </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 border-y editorial-hairline divide-y md:divide-y-0 md:divide-x editorial-hairline">
+            {subTasks.map((task, idx) => (
+              <div
+                key={task.id}
+                className="py-6 md:px-6 first:md:pl-0 last:md:pr-0 flex flex-col justify-between space-y-5"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="tag-transparent text-xs font-mono font-semibold text-[#E84D1C]">
+                      0{idx + 1} / Node
+                    </span>
+                    <span className="tag-transparent text-xs font-mono text-[#585B60] dark:text-[#989690]">
+                      {task.recommendedModelTier === 'local'
+                        ? 'Local Edge ($0)'
+                        : task.recommendedModelTier.replace('_', ' ')}
+                    </span>
+                  </div>
+
+                  <h3 className="typo-h2">{task.title}</h3>
+
+                  <div className="pt-2 border-t editorial-hairline text-[#585B60] dark:text-[#D6D2CC] font-mono text-xs leading-relaxed max-h-28 overflow-y-auto">
+                    {task.prompt}
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-3 border-t editorial-hairline text-xs font-mono">
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="text-[#585B60] dark:text-[#989690] shrink-0">Model</span>
+                    <span className="text-[#121417] dark:text-[#F3EFEA] font-bold truncate">
+                      {task.recommendedModelId}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="text-[#585B60] dark:text-[#989690] shrink-0">Complexity</span>
+                    <span className="text-[#121417] dark:text-[#F3EFEA] font-bold tabular-nums">
+                      {task.complexityScore} / 100
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="text-[#585B60] dark:text-[#989690] shrink-0">Savings</span>
+                    <span className="text-[#E84D1C] font-bold tabular-nums">
+                      {task.estimatedSavingsPercent}% vs {formatUsd(task.flagshipCost)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
+      </LayeredRevealCurtain>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {subTasks.map((task, idx) => (
-            <div
-              key={task.id}
-              className="bg-white/80 dark:bg-slate-900/80 border border-[#CBD8E8] dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between space-y-3 relative overflow-hidden shadow-xs backdrop-blur-xl"
-            >
-              {/* Node Step Marker */}
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs font-mono font-bold text-[#020C21] dark:text-slate-100">
-                  Node 0{idx + 1}
-                </span>
-                <span
-                  className={`text-[11px] font-mono px-2 py-0.5 rounded-md font-semibold border ${getTierBadge(
-                    task.recommendedModelTier
-                  )}`}
-                >
-                  {task.recommendedModelTier === 'local' ? 'Local Edge ($0)' : task.recommendedModelTier.replace('_', ' ')}
-                </span>
-              </div>
-
-              <div className="space-y-1.5">
-                <h4 className="text-sm font-bold text-[#020C21] dark:text-slate-100 font-display">
-                  {task.title}
-                </h4>
-                <div className="p-2.5 rounded-lg bg-[#E6EDF6]/40 dark:bg-slate-950/60 text-[#020C21] dark:text-slate-200 font-mono text-[11px] leading-relaxed max-h-24 overflow-y-auto border border-[#CBD8E8] dark:border-slate-800">
-                  {task.prompt}
-                </div>
-              </div>
-
-              <div className="space-y-2 pt-2 border-t border-[#E6EDF6] dark:border-slate-800 text-xs">
-                <div className="flex justify-between items-center text-[#59627E] dark:text-slate-400 font-mono text-[11px] gap-2">
-                  <span className="shrink-0">Target Model:</span>
-                  <span className="text-[#020C21] dark:text-slate-100 font-bold truncate">{task.recommendedModelId}</span>
-                </div>
-
-                <div className="flex justify-between items-center text-[#59627E] dark:text-slate-400 font-mono text-[11px] gap-2">
-                  <span className="shrink-0">Complexity:</span>
-                  <span className="text-[#020C21] dark:text-slate-100 font-bold shrink-0">{task.complexityScore} / 100</span>
-                </div>
-
-                <div className="flex justify-between items-center pt-1 text-[11px] font-mono gap-2 flex-wrap">
-                  <span className="text-[#59627E] dark:text-slate-400 shrink-0">Savings:</span>
-                  <span className="text-emerald-700 dark:text-emerald-400 font-bold">
-                    {task.estimatedSavingsPercent}% ($0 vs {formatUsd(task.flagshipCost)})
-                  </span>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Merged Synthesis Output Box */}
+      {/* Merged Synthesis Output — Obsidian Focal Stage */}
       {executionResult && (
-        <div className="bg-white/80 dark:bg-slate-900/80 border border-[#CBD8E8] dark:border-slate-800 rounded-3xl p-6 space-y-4 shadow-xs backdrop-blur-xl">
-          <div className="flex items-center justify-between pb-3 border-b border-[#E6EDF6] dark:border-slate-800 flex-wrap gap-3">
+        <div className="obsidian-stage follow-through rounded-[28px] p-7 sm:p-8 space-y-5">
+          <div className="flex items-center justify-between pb-4 border-b border-white/10 flex-wrap gap-3">
             <div className="flex items-center gap-2">
-              <GitMerge className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <h3 className="text-sm font-bold text-[#020C21] dark:text-slate-100 font-display">
+              <GitMerge className="w-4 h-4 text-[#FF5C28]" />
+              <h3 className="text-lg font-bold text-white font-display">
                 Merged & Synthesized Multi-Model Output
               </h3>
             </div>
 
-            <div className="flex items-center gap-3 text-xs font-mono text-[#59627E] dark:text-slate-400 flex-wrap">
-              <span>Total Latency: <strong className="text-[#020C21] dark:text-slate-100">{executionResult.totalLatencyMs}ms</strong></span>
-              <span>Total Cost: <strong className="text-emerald-700 dark:text-emerald-400">{formatUsd(executionResult.totalCost)}</strong></span>
-              <span className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-300 font-bold shrink-0">
+            <div className="flex items-center gap-5 text-[13px] font-mono text-[#D6D2CC] flex-wrap">
+              <span>
+                Latency: <strong className="text-white">{executionResult.totalLatencyMs}ms</strong>
+              </span>
+              <span>
+                Cost: <strong className="text-white">{formatUsd(executionResult.totalCost)}</strong>
+              </span>
+              <span className="tag-transparent text-[#FF5C28] font-bold shrink-0">
                 {executionResult.costReductionPercent}% Net Savings
               </span>
             </div>
           </div>
 
-          <div className="bg-[#E6EDF6]/40 dark:bg-slate-950/60 p-4 rounded-2xl border border-[#CBD8E8] dark:border-slate-800 font-mono text-xs text-[#020C21] dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words max-h-96 overflow-y-auto">
+          <div className="font-mono text-[13px] text-[#F3EFEA] leading-relaxed whitespace-pre-wrap break-words max-h-96 overflow-y-auto">
             {executionResult.finalOutput}
           </div>
         </div>
       )}
 
-      {/* Bottom Continuous Step Flow Navigation */}
       {onNavigate && <BottomNextStep currentTab="decomposer" onNavigate={onNavigate} />}
     </div>
   );

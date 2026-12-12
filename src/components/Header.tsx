@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Cpu, ShieldCheck, Zap, User, LogIn, Menu, X, Layers, Compass, BarChart3, Activity, MessageSquare, CheckCircle2, ChevronRight } from 'lucide-react';
+import { Menu, X, ChevronDown, ArrowUpRight } from 'lucide-react';
 import { RoutingPolicyConfig } from '../types/router';
 import { UserSession } from './LoginPage';
 import { ThemeToggle } from './ThemeToggle';
@@ -8,6 +8,7 @@ export type ActiveTab =
   | 'landing'
   | 'console'
   | 'decomposer'
+  | 'studio'
   | 'benchmarks'
   | 'policy'
   | 'analytics'
@@ -27,217 +28,262 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   setActiveTab,
-  policy,
   totalSavedUsd,
   currentUser,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [isScrolling, setIsScrolling] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const [scrollDirection, setScrollDirection] = useState<'up' | 'down'>('up');
-  const [isHovered, setIsHovered] = useState(false);
 
   useEffect(() => {
-    let scrollTimeout: any = null;
-    let lastScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
-
-    const handleScroll = () => {
-      const currentScrollY = window.scrollY;
-      const isPastTop = currentScrollY > 15;
-
-      setScrolled(isPastTop);
-      setIsScrolling(true);
-
-      if (currentScrollY > lastScrollY && isPastTop) {
-        setScrollDirection('down');
-      } else if (currentScrollY < lastScrollY) {
-        setScrollDirection('up');
-      }
-      lastScrollY = currentScrollY;
-
-      if (scrollTimeout) {
-        clearTimeout(scrollTimeout);
-      }
-      scrollTimeout = setTimeout(() => {
-        setIsScrolling(false);
-      }, 500);
+    const onScroll = () => {
+      setScrolled(window.scrollY > 18);
     };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', handleScroll);
-      if (scrollTimeout) clearTimeout(scrollTimeout);
-    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Auto-hide the logo with name in top left corner while scrolling or when scrolled down
-  const isBrandHidden =
-    !isHovered &&
-    ((scrolled && isScrolling) || (scrolled && scrollDirection === 'down'));
-
-  const navItems: { id: ActiveTab; label: string; badge?: string }[] = [
+  const primaryLinks: { id: ActiveTab; label: string }[] = [
     { id: 'landing', label: 'Overview' },
+    { id: 'analytics', label: 'Dashboard' },
+    { id: 'studio', label: 'Agent Studio' },
     { id: 'console', label: 'Router Console' },
+    { id: 'benchmarks', label: 'Benchmarks' },
+  ];
+
+  const secondaryLinks: { id: ActiveTab; label: string }[] = [
     { id: 'decomposer', label: 'Multi-Part Splitter' },
-    { id: 'benchmarks', label: 'A/B Arena' },
     { id: 'policy', label: 'Policy Controls' },
-    { id: 'analytics', label: 'Transparency & Audit' },
     { id: 'chat', label: 'Copilot' },
-    { id: 'features', label: '20 Features', badge: '20/20' },
+    { id: 'features', label: '20/20 Capabilities' },
   ];
 
   const handleNavClick = (tab: ActiveTab) => {
     setActiveTab(tab);
     setMobileMenuOpen(false);
+    setMoreOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMoreOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const isSecondaryActive = secondaryLinks.some((s) => s.id === activeTab);
+
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between w-full gap-3 bg-[#E6EDF6]/85 dark:bg-[#0A0F1D]/90 backdrop-blur-xl border-b border-white/60 dark:border-slate-800 shadow-xs transition-colors duration-200">
-      {/* Brand - Always visible and static */}
-      <div className="flex items-center shrink-0">
+    <header
+      className={`fixed top-0 left-0 right-0 z-50 w-full transition-colors duration-300 ${
+        scrolled
+          ? 'bg-[#EAE6DF]/92 dark:bg-[#111316]/92 backdrop-blur-md border-b border-[#121417]/10 dark:border-[#F3EFEA]/10'
+          : activeTab === 'landing'
+          ? 'bg-gradient-to-b from-[#EAE6DF]/78 via-[#EAE6DF]/35 to-transparent dark:from-[#111316]/82 dark:via-[#111316]/40 dark:to-transparent border-b border-transparent'
+          : 'bg-transparent border-b border-transparent'
+      }`}
+    >
+      <div className="max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 h-16 flex items-center justify-between gap-4">
+        {/* Left: Original Minimal Logo + Wordmark (Single element, zero subtitle clutter) */}
         <button
+          type="button"
           onClick={() => handleNavClick('landing')}
-          className="flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-white/85 dark:bg-slate-900/90 hover:bg-white dark:hover:bg-slate-800 backdrop-blur-xl border border-white/90 dark:border-slate-700/80 shadow-[0_0_0_1px_rgba(120,145,180,0.15),0_2px_8px_rgba(28,52,92,0.05)] text-left cursor-pointer group transition-all"
+          className="tag-transparent tactile-press flex items-center gap-2.5 text-left cursor-pointer group shrink-0 min-h-[40px]"
         >
-          <div className="w-8 h-8 rounded-full bg-[#0d1b30] dark:bg-sky-500 flex items-center justify-center text-white dark:text-slate-950 shadow-sm shrink-0">
-            <svg className="w-4.5 h-4.5" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-              <circle cx="20" cy="20" r="18.4" stroke="currentColor" strokeWidth="1.2" />
-              <path d="M13.2 4.6c3-.9 6.2-1 9.2-.1" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-              <path d="M5.6 9.2c3.8-1.9 8-2.4 11.7-1.2 2.5.8 4.3 2.1 6.6 2.3 2 .2 4.2-.4 6.4-1.5" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" />
-              <path d="M2.6 13.9c4.4-2.4 9.4-3 13.6-1.5 2.4.9 4.1 2.3 6.4 2.4 2.3.1 4.7-1 7.1-2.4 1.6-.9 3.4-1.4 5.3-1.4" stroke="currentColor" strokeWidth="2.7" strokeLinecap="round" />
-              <path d="M1.6 18.7c4.8-2.7 10.1-3.2 14.4-1.6 1.8.7 3.2 1.6 4.7 2.1-1.7 1.3-3.4 2.2-5.1 2.6 2.9.5 5.9-.1 8.8-1.5 1.5-.7 2.9-1.6 4.4-2.3 1.9-.9 3.9-1.3 5.9-1.1" stroke="currentColor" strokeWidth="2.9" strokeLinecap="round" />
-              <path d="M1.9 24.1c4.5-2.4 9.6-3 13.9-1.6 2.3.7 4 1.9 6.2 2 2.4.1 5-.9 7.5-2.3 1.6-.9 3.3-1.4 5-1.4" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
-              <path d="M3.7 28.8c4.1-2 8.7-2.5 12.6-1.3 2.2.7 3.8 1.8 5.9 1.8 2.3.1 4.8-.8 7.1-2.1 1.2-.7 2.5-1.1 3.8-1.2" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-            </svg>
-          </div>
-          <div className="shrink-0">
-            <span className="text-sm font-[520] tracking-[-0.03em] text-[#020C21] dark:text-slate-100 block leading-none">
-              NexusRoute
-            </span>
-            <span className="text-[9px] text-[#59627E] dark:text-slate-400 font-mono block mt-0.5">
-              LLM Cost Optimizer
-            </span>
-          </div>
+          <svg
+            className="w-7 h-7 text-[#121417] dark:text-[#F3EFEA] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
+            viewBox="0 0 36 36"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M6 27L18 7L30 27"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M12 27L18 16L27 27"
+              stroke="#E84D1C"
+              strokeWidth="2.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="18" cy="7" r="2.1" fill="#E84D1C" />
+          </svg>
+          <span className="font-display text-lg font-semibold tracking-tight text-[#121417] dark:text-[#F3EFEA]">
+            NexusRoute
+          </span>
         </button>
-      </div>
 
-      {/* Nav Pill Capsule */}
-      <nav className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/75 dark:bg-slate-900/80 border border-white/90 dark:border-slate-700/80 backdrop-blur-xl shadow-[0_0_0_1.3px_rgba(120,145,180,0.2),0_2px_10px_rgba(28,52,92,0.05)] dark:shadow-[0_2px_10px_rgba(0,0,0,0.3)]">
-        {navItems.map((item) => {
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => handleNavClick(item.id)}
-              className={`px-3 py-1.5 text-xs font-[570] tracking-[-0.02em] rounded-full transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
-                isActive
-                  ? 'bg-[#0F1B31] dark:bg-sky-500 text-white dark:text-slate-950 shadow-sm'
-                  : 'text-[#202940] dark:text-slate-300 hover:text-[#020C21] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              {item.id === 'chat' && (
-                <span className="w-1.5 h-1.5 rounded-full bg-[#4A78B0] dark:bg-sky-400 animate-pulse"></span>
-              )}
-              <span>{item.label}</span>
-              {item.badge && (
-                <span
-                  className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
-                    isActive
-                      ? 'bg-white/20 dark:bg-slate-950/20 text-white dark:text-slate-950'
-                      : 'bg-[#DDE4EE] dark:bg-slate-800 text-[#020C21] dark:text-slate-300'
-                  }`}
-                >
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Right User & CTA Actions */}
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        <div className="hidden sm:flex items-center gap-1.5 text-xs font-mono px-3 py-1.5 bg-white/60 dark:bg-slate-900/70 border border-white/80 dark:border-slate-700/80 rounded-full text-[#020C21] dark:text-slate-200 shadow-xs">
-          <span className="text-[#59627E] dark:text-slate-400">Saved:</span>
-          <span className="font-semibold tabular-nums text-[#0F182F] dark:text-emerald-400">${totalSavedUsd.toFixed(3)}</span>
-        </div>
-
-        {/* Theme Switcher Toggle Button */}
-        <ThemeToggle />
-
-        {currentUser ? (
-          <button
-            onClick={() => handleNavClick('login')}
-            className={`flex items-center gap-2 pl-3 pr-1 py-1 rounded-full border text-xs transition-all cursor-pointer ${
-              activeTab === 'login'
-                ? 'bg-[#0F1B31] dark:bg-sky-500 text-white dark:text-slate-950 border-transparent'
-                : 'bg-white/70 dark:bg-slate-900/80 border-white/90 dark:border-slate-700 text-[#020C21] dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800'
-            }`}
-          >
-            <span className="font-medium hidden md:inline truncate max-w-[110px]">
-              {currentUser.name}
-            </span>
-            <div className="w-7 h-7 rounded-full bg-[#384B64] dark:bg-sky-600 text-white flex items-center justify-center font-bold text-xs">
-              {currentUser.name.charAt(0)}
-            </div>
-          </button>
-        ) : (
-          <button
-            onClick={() => handleNavClick('login')}
-            className="flex items-center gap-2 pl-4 pr-1.5 py-1.5 rounded-full bg-[#0F1B31] dark:bg-sky-500 text-white dark:text-slate-950 text-xs font-[425] shadow-sm hover:-translate-y-0.5 transition-all cursor-pointer group"
-          >
-            <span>Sign In</span>
-            <div className="w-6 h-6 rounded-full bg-[#384B64] dark:bg-sky-600 flex items-center justify-center group-hover:scale-105 transition-transform text-white">
-              <ChevronRight className="w-3.5 h-3.5" />
-            </div>
-          </button>
-        )}
-
-        {/* Mobile menu button */}
-        <button
-          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="lg:hidden p-2 rounded-full bg-white/80 dark:bg-slate-800/80 border border-white/90 dark:border-slate-700 text-[#020C21] dark:text-slate-100 cursor-pointer"
-          aria-label="Toggle menu"
+        {/* Center: Hick's Law Focused 5-Link Rail + Origin-Aware Secondary Tools */}
+        <nav
+          aria-label="Primary navigation"
+          className="hidden lg:flex items-center gap-7"
         >
-          {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
-      </div>
-
-      {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div className="absolute top-full left-4 right-4 bg-white/95 dark:bg-slate-900/95 border border-white/90 dark:border-slate-800 p-4 rounded-3xl shadow-xl lg:hidden flex flex-col gap-2 z-50 backdrop-blur-2xl animate-in slide-in-from-top-2">
-          {/* Mobile Theme Toggle Row */}
-          <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60 text-xs mb-1">
-            <span className="font-medium text-slate-700 dark:text-slate-200">
-              Theme Mode
-            </span>
-            <ThemeToggle showLabels />
-          </div>
-
-          {navItems.map((item) => {
+          {primaryLinks.map((item) => {
             const isActive = activeTab === item.id;
             return (
               <button
                 key={item.id}
+                type="button"
                 onClick={() => handleNavClick(item.id)}
-                className={`flex items-center justify-between p-3 rounded-2xl text-xs font-[570] text-left transition-colors cursor-pointer ${
+                className={`tag-transparent tactile-press relative min-h-[40px] px-1 flex items-center text-sm font-medium transition-colors duration-200 cursor-pointer whitespace-nowrap ${
                   isActive
-                    ? 'bg-[#0F1B31] dark:bg-sky-500 text-white dark:text-slate-950'
-                    : 'text-[#202940] dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/5'
+                    ? 'text-[#121417] dark:text-[#F3EFEA]'
+                    : 'text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA]'
                 }`}
               >
-                <span>{item.label}</span>
-                {item.badge && (
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#DDE4EE] dark:bg-slate-800 text-[#020C21] dark:text-slate-200">
-                    {item.badge}
-                  </span>
-                )}
+                {item.label}
+                <span
+                  aria-hidden="true"
+                  className={`absolute left-0 right-0 bottom-1 h-[2px] bg-[#E84D1C] origin-left transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isActive ? 'scale-x-100' : 'scale-x-0'
+                  }`}
+                />
               </button>
             );
           })}
+
+          {/* Compact Tools Dropdown emerging from top-left trigger anchor */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMoreOpen((v) => !v)}
+              aria-expanded={moreOpen}
+              className={`tag-transparent tactile-press flex items-center gap-1 min-h-[40px] px-1 text-sm font-medium transition-colors cursor-pointer ${
+                isSecondaryActive
+                  ? 'text-[#E84D1C]'
+                  : 'text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA]'
+              }`}
+            >
+              <span>Tools</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  moreOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {moreOpen && (
+              <div
+                onMouseLeave={() => setMoreOpen(false)}
+                className="origin-pop-tl absolute left-0 top-full mt-1.5 w-56 py-2 rounded-2xl bg-[#EAE6DF] dark:bg-[#1A1D22] shadow-[0_18px_40px_rgba(18,20,23,0.18)] border border-[#121417]/10 dark:border-[#F3EFEA]/10 flex flex-col"
+              >
+                {secondaryLinks.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavClick(item.id)}
+                    className={`tag-transparent group px-4 py-2.5 text-left text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                      activeTab === item.id
+                        ? 'text-[#E84D1C]'
+                        : 'text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C]'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    <ArrowUpRight className="w-3.5 h-3.5 opacity-60 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </nav>
+
+        {/* Right: Transparent borderless savings readout, theme switch, account & mobile menu */}
+        <div className="flex items-center gap-4 shrink-0">
+          <button
+            type="button"
+            onClick={() => handleNavClick('analytics')}
+            className="tag-transparent tactile-press hidden sm:inline-flex items-baseline gap-1.5 min-h-[40px] text-xs font-mono text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer"
+          >
+            <span>Saved</span>
+            <span className="font-semibold text-[#121417] dark:text-[#F3EFEA] tabular-nums">
+              ${totalSavedUsd.toFixed(2)}
+            </span>
+          </button>
+
+          <ThemeToggle />
+
+          <button
+            type="button"
+            onClick={() => handleNavClick('login')}
+            className="tag-transparent tactile-press hidden sm:inline-flex items-center gap-2 min-h-[40px] text-xs font-medium text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] cursor-pointer transition-colors"
+          >
+            {currentUser ? (
+              <span className="inline-flex items-center gap-2">
+                {currentUser.avatarUrl && (
+                  <img
+                    src={currentUser.avatarUrl}
+                    alt={currentUser.name}
+                    className="w-5 h-5 rounded-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                )}
+                <span className="truncate max-w-[120px]">{currentUser.name}</span>
+              </span>
+            ) : (
+              <span className="font-mono text-[#E84D1C] font-semibold">Sign In</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className="tag-transparent tactile-press lg:hidden p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-[#121417] dark:text-[#F3EFEA] cursor-pointer"
+            aria-label="Toggle menu"
+          >
+            <span
+              key={mobileMenuOpen ? 'close' : 'menu'}
+              className="icon-crossfade block"
+            >
+              {mobileMenuOpen ? (
+                <X className="w-5 h-5" />
+              ) : (
+                <Menu className="w-5 h-5" />
+              )}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile Drawer (Origin-aware top unfold) */}
+      {mobileMenuOpen && (
+        <div className="origin-pop-top lg:hidden bg-[#EAE6DF]/98 dark:bg-[#111316]/98 border-b border-[#121417]/10 dark:border-[#F3EFEA]/10 px-6 py-5 space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-[#121417]/10 dark:border-[#F3EFEA]/10">
+            <span className="text-xs font-mono text-[#585B60] dark:text-[#989690]">
+              Appearance
+            </span>
+            <ThemeToggle showLabels />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            {[...primaryLinks, ...secondaryLinks, { id: 'login' as ActiveTab, label: currentUser ? currentUser.name : 'Sign In with Google' }].map((item) => {
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavClick(item.id)}
+                  className={`tag-transparent tactile-press py-2.5 min-h-[44px] text-left text-sm font-medium cursor-pointer truncate ${
+                    isActive
+                      ? 'text-[#E84D1C]'
+                      : 'text-[#121417] dark:text-[#F3EFEA]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </header>
   );
 };
-

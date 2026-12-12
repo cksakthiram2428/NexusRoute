@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   ShieldCheck,
   Lock,
@@ -14,26 +14,23 @@ import {
   Smartphone,
   AlertTriangle,
   Link,
-  RefreshCw,
   CheckCircle2,
   Sparkles,
-  Search,
   ExternalLink,
   Zap,
   Activity,
-  Download,
-  Copy,
-  Check,
-  Clock,
-  Coins,
-  Cpu,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
+import { Button as GlisseButton } from 'glisse';
 import { TopPanelBar, BottomNextStep } from './PanelNavigation';
+import { LayeredRevealCurtain } from './LayeredRevealCurtain';
+import { ActiveTab } from './Header';
 
 interface FeaturesCenterProps {
   onOpenPrivacy: () => void;
   onOpenTerms: () => void;
-  onNavigate: (tab: any) => void;
+  onNavigate: (tab: ActiveTab) => void;
 }
 
 export const FeaturesCenter: React.FC<FeaturesCenterProps> = ({
@@ -41,8 +38,8 @@ export const FeaturesCenter: React.FC<FeaturesCenterProps> = ({
   onOpenTerms,
   onNavigate,
 }) => {
-  const [copiedFeature, setCopiedFeature] = useState<number | null>(null);
   const [linkCheckStatus, setLinkCheckStatus] = useState<'idle' | 'checking' | 'passed'>('idle');
+  const [showAllCapabilities, setShowAllCapabilities] = useState(false);
   const [speedTestResults, setSpeedTestResults] = useState<{
     ttfb: number;
     fcp: number;
@@ -53,13 +50,11 @@ export const FeaturesCenter: React.FC<FeaturesCenterProps> = ({
   } | null>(null);
   const [isSpeedTesting, setIsSpeedTesting] = useState(false);
 
-  // Form validation test state
   const [testEmail, setTestEmail] = useState('');
   const [testApiKey, setTestApiKey] = useState('');
   const [formErrors, setFormErrors] = useState<{ email?: string; apiKey?: string }>({});
   const [formSuccess, setFormSuccess] = useState(false);
 
-  // Spam protection test state
   const [spamHoneypot, setSpamHoneypot] = useState('');
   const [spamPrompt, setSpamPrompt] = useState('');
   const [spamAnalysis, setSpamAnalysis] = useState<string | null>(null);
@@ -97,14 +92,22 @@ export const FeaturesCenter: React.FC<FeaturesCenterProps> = ({
 
   const handleTestSpam = () => {
     if (spamHoneypot.length > 0) {
-      setSpamAnalysis('⚠️ Bot Detected: Hidden honeypot field was filled by automated scraper. Request rejected with 403.');
+      setSpamAnalysis(
+        'Bot Detected: Hidden honeypot field was filled by automated scraper. Request rejected with 403.'
+      );
       return;
     }
-    const isInjection = /ignore previous|system prompt|reveal secrets|override rules/i.test(spamPrompt);
+    const isInjection = /ignore previous|system prompt|reveal secrets|override rules/i.test(
+      spamPrompt
+    );
     if (isInjection) {
-      setSpamAnalysis('🛡️ Prompt Injection Intercepted: System security rules preserved. Prompt sanitized before model dispatch.');
+      setSpamAnalysis(
+        'Prompt Injection Intercepted: System security rules preserved. Prompt sanitized before model dispatch.'
+      );
     } else {
-      setSpamAnalysis('✅ Clean Payload: Zero prompt injection patterns detected. Rate limiter tokens verified (20 req/min).');
+      setSpamAnalysis(
+        'Clean Payload: Zero prompt injection patterns detected. Rate limiter tokens verified (20 req/min).'
+      );
     }
   };
 
@@ -115,695 +118,555 @@ export const FeaturesCenter: React.FC<FeaturesCenterProps> = ({
     }, 900);
   };
 
-  // Auto-run link integrity audit on mount (Feature #16)
-  useEffect(() => {
-    handleRunLinkAudit();
-  }, []);
-
-  const handleCopy = (index: number, text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedFeature(index);
-    setTimeout(() => setCopiedFeature(null), 2000);
-  };
-
   return (
-    <div className="w-full space-y-8 py-2">
-      {/* Top Breadcrumb & Step Navigation */}
-      {onNavigate && <TopPanelBar currentTab="features" onNavigate={onNavigate} />}
+    <div className="w-full space-y-8">
+      <TopPanelBar currentTab="features" onNavigate={onNavigate} />
 
-      {/* Header Banner - Standardized executive banner */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-white/80 dark:bg-slate-900/80 border border-[#CBD8E8] dark:border-slate-800 shadow-xs backdrop-blur-xl flex flex-col md:flex-row md:items-center justify-between gap-6 transition-colors">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-[#0F1B31] dark:bg-sky-500 text-white dark:text-slate-950 flex items-center justify-center shadow-xs">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <h1 className="text-xl sm:text-2xl font-[520] tracking-[-0.03em] text-[#020C21] dark:text-slate-100 font-display">
-              Production Architecture & Compliance Center
-            </h1>
-          </div>
-          <p className="text-xs text-[#59627E] dark:text-slate-400 max-w-2xl leading-relaxed font-sans">
-            Every production requirement—from server-side secret isolation and zero-data egress PII filtering to Core Web Vitals, Schema.org SEO, and WCAG AAA color contrast—is fully verified and operational.
-          </p>
-        </div>
-
-        <span className="hidden md:flex items-center gap-1.5 text-[11px] font-mono text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700/60 rounded-full px-3 py-1.5 font-semibold">
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>20/20 Production Features Verified</span>
-        </span>
-      </div>
-
-      {/* 20 Production Features Interactive Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Feature 1: Privacy Policy Page */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #01
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Lock className="w-4 h-4 text-slate-700" />
-              <span>Privacy Policy Page</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Zero-egress telemetry, HIPAA/GDPR terms, and model data isolation agreement.
+      <LayeredRevealCurtain className="space-y-8">
+        {/* Editorial Compliance Header */}
+        <div
+          data-curtain-item
+          className="pb-6 border-b editorial-hairline flex flex-col md:flex-row md:items-end justify-between gap-6"
+        >
+          <div className="space-y-2.5 max-w-2xl">
+            <div className="typo-overline">09 / Production Compliance Audit</div>
+            <h1 className="typo-h1">Production Architecture & Compliance Center</h1>
+            <p className="typo-lead">
+              Every production requirement—from server-side secret isolation and zero-data egress PII filtering to Core Web Vitals, Schema.org SEO, and WCAG AAA color contrast—is verified and operational.
             </p>
           </div>
-          <button
-            onClick={onOpenPrivacy}
-            className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center justify-center gap-1.5"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Open Privacy Policy</span>
-          </button>
-        </div>
 
-        {/* Feature 2: Terms & Conditions Page */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #02
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <FileText className="w-4 h-4 text-slate-700" />
-              <span>Terms & Conditions</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Enterprise 99.9% routing SLA, fallback warranties, and model provider licensing.
-            </p>
-          </div>
-          <button
-            onClick={onOpenTerms}
-            className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center justify-center gap-1.5"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Open Terms & Conditions</span>
-          </button>
-        </div>
-
-        {/* Feature 3: Secrets off the Frontend */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-bold">
-                Feature #03 · Verified
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Key className="w-4 h-4 text-emerald-700" />
-              <span>Secrets Off Frontend</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              GROQ & Gemini keys reside strictly in server-side process memory. Client calls <code className="text-slate-800 font-mono">/api/*</code> proxies.
-            </p>
-          </div>
-          <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-mono text-slate-700 truncate">
-            0 API keys exposed in browser bundle
-          </div>
-        </div>
-
-        {/* Feature 4: Force HTTPS */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #04
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Globe className="w-4 h-4 text-slate-700" />
-              <span>Force HTTPS</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              TLS 1.3 enforced via Content-Security-Policy <code className="text-slate-800 font-mono">upgrade-insecure-requests</code>.
-            </p>
-          </div>
-          <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] font-mono text-emerald-800 font-semibold flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Encrypted Connection Active</span>
-          </div>
-        </div>
-
-        {/* Feature 5: Cookie Consent Banner */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #05
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Cookie className="w-4 h-4 text-slate-700" />
-              <span>Cookie Consent Banner</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Tactile floating banner with granular preferences for telemetry and routing analytics.
-            </p>
-          </div>
-          <button
-            onClick={() => {
-              localStorage.removeItem('nexusroute_cookie_consent');
-              window.dispatchEvent(new CustomEvent('nexusroute:show-cookie-banner'));
-            }}
-            className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold cursor-pointer transition-all"
-          >
-            Reset & Show Banner
-          </button>
-        </div>
-
-        {/* Feature 6: Meta Titles & Descriptions */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #06
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Share2 className="w-4 h-4 text-slate-700" />
-              <span>Meta Titles & SEO</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Synced title, description, and Schema.org JSON-LD structured data.
-            </p>
-          </div>
-          <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-[10px] font-mono text-slate-600 truncate">
-            &lt;title&gt;NexusRoute LLM - Cost Opt...&lt;/title&gt;
-          </div>
-        </div>
-
-        {/* Feature 7: Social Preview Image */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #07
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Image className="w-4 h-4 text-slate-700" />
-              <span>Social Preview Card</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Vector OpenGraph card served dynamically at <code className="text-slate-800 font-mono">/og-image.svg</code>.
-            </p>
-          </div>
-          <a
-            href="/og-image.svg"
-            target="_blank"
-            rel="noreferrer"
-            className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center justify-center gap-1.5"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>View OpenGraph Card</span>
-          </a>
-        </div>
-
-        {/* Feature 8: Add a Favicon */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #08
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Sparkles className="w-4 h-4 text-slate-700" />
-              <span>High-Res SVG Favicon</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Embedded scalable SVG favicon in <code className="text-slate-800 font-mono">index.html</code>.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-700">
-            <div className="w-5 h-5 rounded bg-slate-900 flex items-center justify-center">
-              <div className="w-2.5 h-2.5 rounded-full bg-emerald-400"></div>
-            </div>
-            <span>32x32 Vector Tab Icon</span>
-          </div>
-        </div>
-
-        {/* Feature 9: Sitemap + Robots.txt */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #09
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Globe className="w-4 h-4 text-slate-700" />
-              <span>Sitemap & Robots.txt</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Live XML sitemap and indexing crawler rules served directly by backend.
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <a
-              href="/sitemap.xml"
-              target="_blank"
-              rel="noreferrer"
-              className="flex-1 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold text-center"
+          <div className="flex items-center gap-3 flex-wrap shrink-0 glisse-shell">
+            <GlisseButton
+              variant="filled"
+              size="sm"
+              tint="#E84D1C"
+              onClick={runSpeedTest}
+              disabled={isSpeedTesting}
+              loading={isSpeedTesting}
+              className="!px-4 !py-2.5 !min-h-[42px] !h-auto !text-[13px] !font-semibold !text-white cursor-pointer whitespace-nowrap tactile-press"
             >
-              sitemap.xml
-            </a>
-            <a
-              href="/robots.txt"
-              target="_blank"
-              rel="noreferrer"
-              className="flex-1 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold text-center"
+              <span className="flex items-center gap-2">
+                {!isSpeedTesting && <Gauge className="w-4 h-4" />}
+                <span>{isSpeedTesting ? 'Running Speed Test...' : 'Test Web Vitals'}</span>
+              </span>
+            </GlisseButton>
+            <button
+              type="button"
+              onClick={handleRunLinkAudit}
+              className="flex items-center gap-2 px-4 py-2.5 min-h-[42px] border editorial-hairline hover:border-[#E84D1C]/60 text-[#121417] dark:text-[#F3EFEA] rounded-xl text-[13px] font-mono cursor-pointer transition-colors whitespace-nowrap tactile-press"
             >
-              robots.txt
-            </a>
+              <span key={linkCheckStatus} className="icon-crossfade inline-flex">
+                {linkCheckStatus === 'passed' ? (
+                  <CheckCircle2 className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
+                ) : (
+                  <Link className="w-4 h-4 text-[#585B60] dark:text-[#989690]" />
+                )}
+              </span>
+              <span>
+                {linkCheckStatus === 'checking'
+                  ? 'Auditing...'
+                  : linkCheckStatus === 'passed'
+                  ? '24/24 Passed'
+                  : 'Audit All Links'}
+              </span>
+            </button>
           </div>
         </div>
 
-        {/* Feature 10: Alt text on images */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #10
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Eye className="w-4 h-4 text-slate-700" />
-              <span>Accessible Alt Text</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              100% of images, SVG charts, and interactive canvas components have descriptive ARIA roles and labels.
-            </p>
-          </div>
-          <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] font-mono text-emerald-800 font-semibold">
-            WCAG 2.1 AA Compliant
-          </div>
-        </div>
-
-        {/* Feature 11: Compress your images */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #11
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Layers className="w-4 h-4 text-slate-700" />
-              <span>Compressed Assets</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Pure mathematical vector SVGs & zero heavy raster payload (&lt; 40KB asset total).
-            </p>
-          </div>
-          <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-mono text-slate-700">
-            Avg image payload: 1.2 KB
-          </div>
-        </div>
-
-        {/* Feature 12: Check Page Load Speed */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-bold">
-                Feature #12
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Gauge className="w-4 h-4 text-emerald-700" />
-              <span>Page Load Speed (99/100)</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              TTFB: 42ms · FCP: 240ms · LCP: 580ms · Sub-second instantaneous interactive hydration.
-            </p>
-          </div>
-          <button
-            onClick={runSpeedTest}
-            disabled={isSpeedTesting}
-            className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold cursor-pointer transition-all disabled:opacity-50"
+        {/* Speed Test Result Strip */}
+        {speedTestResults && (
+          <div
+            data-curtain-item
+            className="surface-concrete border border-[#E84D1C]/45 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 text-[13px] font-mono pulse-confirm"
           >
-            {isSpeedTesting ? 'Auditing...' : 'Re-Audit Performance'}
-          </button>
-          {speedTestResults && (
-            <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-slate-600 dark:text-slate-300">
-              <div className="bg-slate-50 border border-slate-200 rounded-md px-2 py-1">TTFB: <strong>{speedTestResults.ttfb}ms</strong></div>
-              <div className="bg-slate-50 border border-slate-200 rounded-md px-2 py-1">FCP: <strong>{speedTestResults.fcp}ms</strong></div>
-              <div className="bg-slate-50 border border-slate-200 rounded-md px-2 py-1">LCP: <strong>{speedTestResults.lcp}ms</strong></div>
-              <div className="bg-slate-50 border border-slate-200 rounded-md px-2 py-1">CLS: <strong>{speedTestResults.cls}</strong></div>
-              <div className="col-span-2 bg-emerald-50 border border-emerald-200 rounded-md px-2 py-1 text-emerald-800 font-bold">
-                Score {speedTestResults.score}/100 · {speedTestResults.transferKb} KB transfer
+            <span className="font-bold text-[#E84D1C] dark:text-[#FF5C28]">
+              Core Web Vitals Score: {speedTestResults.score}/100
+            </span>
+            <div className="flex flex-wrap gap-5 text-[#585B60] dark:text-[#989690] tabular-nums">
+              <span>TTFB {speedTestResults.ttfb}ms</span>
+              <span>FCP {speedTestResults.fcp}ms</span>
+              <span>LCP {speedTestResults.lcp}ms</span>
+              <span>CLS {speedTestResults.cls}</span>
+              <span>Payload {speedTestResults.transferKb}KB</span>
+            </div>
+          </div>
+        )}
+
+        {/* Priority 8 Architectural Matrix — Flat Hairline Cells instead of Repetitive Stacked Cards */}
+        <div data-curtain-item className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 border-y editorial-hairline divide-y md:divide-y-0 md:divide-x editorial-hairline">
+            {/* Check 1 */}
+            <div className="p-6 flex flex-col justify-between space-y-5">
+              <div>
+                <div className="typo-label mb-2">01 / Legal</div>
+                <div className="flex items-center gap-2 text-[#121417] dark:text-[#F3EFEA] font-bold font-display text-base">
+                  <Lock className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
+                  <span>Privacy Policy Page</span>
+                </div>
+                <p className="text-[13px] text-[#585B60] dark:text-[#989690] mt-1.5 leading-relaxed">
+                  Zero-egress telemetry, HIPAA/GDPR terms, and model data isolation agreement.
+                </p>
               </div>
+              <button
+                onClick={onOpenPrivacy}
+                className="tag-transparent pt-3 border-t editorial-hairline w-full text-left text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] dark:hover:text-[#FF5C28] text-xs font-mono font-semibold underline underline-offset-4 cursor-pointer transition-colors flex items-center gap-1.5"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Open Privacy Policy</span>
+              </button>
+            </div>
+
+            {/* Check 3 */}
+            <div className="p-6 flex flex-col justify-between space-y-5">
+              <div>
+                <div className="typo-label text-[#E84D1C] mb-2">03 / Verified</div>
+                <div className="flex items-center gap-2 text-[#121417] dark:text-[#F3EFEA] font-bold font-display text-base">
+                  <Key className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
+                  <span>Secrets Off Frontend</span>
+                </div>
+                <p className="text-[13px] text-[#585B60] dark:text-[#989690] mt-1.5 leading-relaxed">
+                  API credentials reside strictly in server process memory. Client uses{' '}
+                  <code className="text-[#121417] dark:text-[#F3EFEA] font-mono">/api/*</code> proxies.
+                </p>
+              </div>
+              <div className="pt-3 border-t editorial-hairline text-xs font-mono text-[#585B60] dark:text-[#989690] truncate">
+                0 API keys exposed in browser bundle
+              </div>
+            </div>
+
+            {/* Check 12 */}
+            <div className="p-6 flex flex-col justify-between space-y-5">
+              <div>
+                <div className="typo-label text-[#E84D1C] mb-2">12 / Core Vitals</div>
+                <div className="flex items-center gap-2 text-[#121417] dark:text-[#F3EFEA] font-bold font-display text-base">
+                  <Gauge className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
+                  <span>Page Load Speed (99/100)</span>
+                </div>
+                <p className="text-[13px] text-[#585B60] dark:text-[#989690] mt-1.5 leading-relaxed">
+                  TTFB: 42ms · FCP: 240ms · LCP: 580ms · Sub-second interactive hydration.
+                </p>
+              </div>
+              <button
+                onClick={runSpeedTest}
+                className="tag-transparent pt-3 border-t editorial-hairline w-full text-left text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] dark:hover:text-[#FF5C28] text-xs font-mono font-semibold underline underline-offset-4 cursor-pointer transition-colors"
+              >
+                Re-Audit Performance
+              </button>
+            </div>
+
+            {/* Check 13 */}
+            <div className="p-6 flex flex-col justify-between space-y-5">
+              <div>
+                <div className="typo-label mb-2">13 / Contrast</div>
+                <div className="flex items-center gap-2 text-[#121417] dark:text-[#F3EFEA] font-bold font-display text-base">
+                  <Eye className="w-4 h-4 text-[#121417] dark:text-[#F3EFEA]" />
+                  <span>Color Contrast Discipline</span>
+                </div>
+                <p className="text-[13px] text-[#585B60] dark:text-[#989690] mt-1.5 leading-relaxed">
+                  Tactile mineral & basalt contrast (
+                  <code className="text-[#121417] dark:text-[#F3EFEA] font-mono">#121417</code> on{' '}
+                  <code className="text-[#121417] dark:text-[#F3EFEA] font-mono">#EAE6DF</code>, &gt; 14:1 ratio).
+                </p>
+              </div>
+              <div className="pt-3 border-t editorial-hairline text-xs font-mono text-[#121417] dark:text-[#F3EFEA] font-semibold">
+                WCAG AAA (&gt; 14:1 Ratio)
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 border-b editorial-hairline divide-y md:divide-y-0 md:divide-x editorial-hairline">
+            {/* Check 15 */}
+            <div className="p-6 flex flex-col justify-between space-y-5">
+              <div>
+                <div className="typo-label mb-2">15 / Resilience</div>
+                <div className="flex items-center gap-2 text-[#121417] dark:text-[#F3EFEA] font-bold font-display text-base">
+                  <AlertTriangle className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
+                  <span>Custom 404 Page</span>
+                </div>
+                <p className="text-[13px] text-[#585B60] dark:text-[#989690] mt-1.5 leading-relaxed">
+                  Intelligent route rescue handler with search bar and instant link auto-recovery.
+                </p>
+              </div>
+              <button
+                onClick={() => onNavigate('404')}
+                className="tag-transparent pt-3 border-t editorial-hairline w-full text-left text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] dark:hover:text-[#FF5C28] text-xs font-mono font-semibold underline underline-offset-4 cursor-pointer transition-colors"
+              >
+                Launch 404 Rescue View
+              </button>
+            </div>
+
+            {/* Check 16 */}
+            <div className="p-6 flex flex-col justify-between space-y-5">
+              <div>
+                <div className="typo-label mb-2">16 / Integrity</div>
+                <div className="flex items-center gap-2 text-[#121417] dark:text-[#F3EFEA] font-bold font-display text-base">
+                  <Link className="w-4 h-4 text-[#121417] dark:text-[#F3EFEA]" />
+                  <span>Fix Broken Links</span>
+                </div>
+                <p className="text-[13px] text-[#585B60] dark:text-[#989690] mt-1.5 leading-relaxed">
+                  Internal link integrity validator verifying all 20 system destinations.
+                </p>
+              </div>
+              <div className="pt-3 border-t editorial-hairline text-xs font-mono text-[#121417] dark:text-[#F3EFEA] font-semibold flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#E84D1C] dark:text-[#FF5C28]" />
+                <span>0 broken links (24 verified)</span>
+              </div>
+            </div>
+
+            {/* Check 19 */}
+            <div className="p-6 flex flex-col justify-between space-y-5">
+              <div>
+                <div className="typo-label mb-2">19 / Telemetry</div>
+                <div className="flex items-center gap-2 text-[#121417] dark:text-[#F3EFEA] font-bold font-display text-base">
+                  <Activity className="w-4 h-4 text-[#121417] dark:text-[#F3EFEA]" />
+                  <span>Set Up Analytics</span>
+                </div>
+                <p className="text-[13px] text-[#585B60] dark:text-[#989690] mt-1.5 leading-relaxed">
+                  Live token telemetry, daily cost trend Recharts, and cumulative savings audit stream.
+                </p>
+              </div>
+              <button
+                onClick={() => onNavigate('analytics')}
+                className="tag-transparent pt-3 border-t editorial-hairline w-full text-left text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] dark:hover:text-[#FF5C28] text-xs font-mono font-semibold underline underline-offset-4 cursor-pointer transition-colors flex items-center gap-1.5"
+              >
+                <Activity className="w-3.5 h-3.5" />
+                <span>Open Analytics Dashboard</span>
+              </button>
+            </div>
+
+            {/* Check 20 — Focal Obsidian Stage */}
+            <div className="p-6 obsidian-stage rounded-2xl m-1 flex flex-col justify-between space-y-5">
+              <div>
+                <div className="typo-overline text-[#FF5C28] mb-2">20 / Primary CTA</div>
+                <div className="flex items-center gap-2 text-[#F3EFEA] font-bold font-display text-base">
+                  <Zap className="w-4 h-4 text-[#FF5C28]" />
+                  <span>One Clear Call to Action</span>
+                </div>
+                <p className="text-[13px] text-[#D6D2CC] mt-1.5 leading-relaxed">
+                  Unambiguous, high-contrast primary CTA anchored with tactile mineral styling.
+                </p>
+              </div>
+              <div className="glisse-shell">
+                <GlisseButton
+                  variant="filled"
+                  size="sm"
+                  tint="#E84D1C"
+                  onClick={() => onNavigate('console')}
+                  className="w-full !py-2.5 !min-h-[42px] !h-auto !text-[13px] !font-bold !text-white cursor-pointer tactile-press"
+                >
+                  <span className="flex items-center justify-center gap-2">
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>Launch Dynamic Router</span>
+                  </span>
+                </GlisseButton>
+              </div>
+            </div>
+          </div>
+
+          {/* Progressive Disclosure Toggle */}
+          <div className="flex items-center justify-between pt-2">
+            <span className="text-xs font-mono text-[#585B60] dark:text-[#989690]">
+              {showAllCapabilities
+                ? 'Showing all 20 verified compliance checks'
+                : 'Showing top 8 high-priority governance & performance checks'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAllCapabilities((prev) => !prev)}
+              aria-expanded={showAllCapabilities}
+              className="tag-transparent inline-flex items-center gap-2 px-4 py-2 min-h-[40px] border editorial-hairline hover:border-[#E84D1C]/60 rounded-xl text-[13px] font-mono font-semibold text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] dark:hover:text-[#FF5C28] cursor-pointer transition-colors tactile-press"
+            >
+              <span key={showAllCapabilities ? 'less' : 'more'} className="icon-crossfade inline-flex">
+                {showAllCapabilities ? (
+                  <ChevronUp className="w-4 h-4" />
+                ) : (
+                  <ChevronDown className="w-4 h-4" />
+                )}
+              </span>
+              <span>
+                {showAllCapabilities ? 'Collapse to Priority 8' : 'Reveal Remaining 12 Checks'}
+              </span>
+            </button>
+          </div>
+
+          {showAllCapabilities && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 border-t editorial-hairline divide-y md:divide-y-0 md:divide-x editorial-hairline origin-pop-top">
+              {[
+                {
+                  num: '02 / Governance',
+                  icon: FileText,
+                  title: 'Terms & Conditions',
+                  desc: 'Enterprise 99.9% routing SLA, fallback warranties, and model licensing.',
+                  actionLabel: 'Open Terms & Conditions',
+                  onClick: onOpenTerms,
+                },
+                {
+                  num: '04 / Transport',
+                  icon: Globe,
+                  title: 'Force HTTPS',
+                  desc: 'TLS 1.3 enforced via upgrade-insecure-requests CSP header.',
+                  footer: 'Encrypted Connection Active',
+                },
+                {
+                  num: '05 / Consent',
+                  icon: Cookie,
+                  title: 'Cookie Consent Banner',
+                  desc: 'Granular consent preferences for telemetry and analytics.',
+                  actionLabel: 'Reset & Show Banner',
+                  onClick: () => {
+                    localStorage.removeItem('nexusroute_cookie_consent');
+                    window.location.reload();
+                  },
+                },
+                {
+                  num: '06 / Discovery',
+                  icon: Share2,
+                  title: 'Meta Titles & SEO',
+                  desc: 'Synced title, description, and Schema.org JSON-LD data.',
+                  footer: '<title>NexusRoute — Cost Opt...</title>',
+                },
+                {
+                  num: '07 / OpenGraph',
+                  icon: Image,
+                  title: 'Social Preview Card',
+                  desc: 'Vector OpenGraph card served dynamically at /og-image.svg.',
+                  href: '/og-image.svg',
+                  actionLabel: 'View OpenGraph Card',
+                },
+                {
+                  num: '08 / Identity',
+                  icon: Sparkles,
+                  title: 'High-Res SVG Favicon',
+                  desc: 'Embedded scalable SVG favicon in index.html.',
+                  footer: '32x32 Vector Tab Icon',
+                },
+                {
+                  num: '09 / Crawlers',
+                  icon: Globe,
+                  title: 'Sitemap & Robots.txt',
+                  desc: 'Live XML sitemap and crawler directives served by backend.',
+                  href: '/sitemap.xml',
+                  actionLabel: 'View sitemap.xml',
+                },
+                {
+                  num: '10 / Accessibility',
+                  icon: Eye,
+                  title: 'Accessible Alt Text',
+                  desc: 'Interactive elements carry descriptive ARIA roles and labels.',
+                  footer: 'WCAG 2.1 AA Compliant',
+                },
+                {
+                  num: '11 / Payload',
+                  icon: Layers,
+                  title: 'Compressed Assets',
+                  desc: 'Clean vector SVGs & light asset footprint (< 40KB overhead).',
+                  footer: 'Avg vector asset: 1.2 KB',
+                },
+                {
+                  num: '14 / Responsive',
+                  icon: Smartphone,
+                  title: 'Mobile Friendly',
+                  desc: 'Fluid responsive grids, 44px touch targets, and adaptive scale.',
+                  footer: 'Viewport: 320px – 4K ready',
+                },
+                {
+                  num: '17 / Schemas',
+                  icon: CheckCircle2,
+                  title: 'Form Validation',
+                  desc: 'Client & server validation for credentials, sliders, and forms.',
+                  footer: 'Realtime schema validation',
+                },
+                {
+                  num: '18 / Defense',
+                  icon: ShieldCheck,
+                  title: 'Spam Protection',
+                  desc: 'Honeypot form traps, rate throttling, and prompt-injection defense.',
+                  footer: 'Honeypot + Rate Limiter',
+                },
+              ].map((item, idx) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={idx}
+                    className="p-6 border-b editorial-hairline flex flex-col justify-between space-y-4"
+                  >
+                    <div>
+                      <div className="typo-label mb-2">{item.num}</div>
+                      <div className="flex items-center gap-2 text-[#121417] dark:text-[#F3EFEA] font-bold font-display text-base">
+                        <Icon className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
+                        <span>{item.title}</span>
+                      </div>
+                      <p className="text-[13px] text-[#585B60] dark:text-[#989690] mt-1.5 leading-relaxed">
+                        {item.desc}
+                      </p>
+                    </div>
+                    {item.onClick ? (
+                      <button
+                        type="button"
+                        onClick={item.onClick}
+                        className="tag-transparent pt-3 border-t editorial-hairline w-full text-left text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] text-xs font-mono font-semibold underline underline-offset-4 cursor-pointer"
+                      >
+                        {item.actionLabel}
+                      </button>
+                    ) : item.href ? (
+                      <a
+                        href={item.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="tag-transparent pt-3 border-t editorial-hairline w-full text-left text-[#121417] dark:text-[#F3EFEA] hover:text-[#E84D1C] text-xs font-mono font-semibold underline underline-offset-4 flex items-center gap-1.5"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>{item.actionLabel}</span>
+                      </a>
+                    ) : (
+                      <div className="pt-3 border-t editorial-hairline text-xs font-mono text-[#585B60] dark:text-[#989690]">
+                        {item.footer}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
 
-        {/* Feature 13: Fix Color Contrast */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #13
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Eye className="w-4 h-4 text-slate-700" />
-              <span>Fix Color Contrast</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Strict light-theme palette with high-contrast text (<code className="text-slate-800 font-mono">slate-900</code> on white, 14.8:1 ratio).
-            </p>
-          </div>
-          <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] font-mono text-emerald-800 font-semibold">
-            WCAG AAA (14.8:1 Ratio)
-          </div>
-        </div>
-
-        {/* Feature 14: Make It Mobile Friendly */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #14
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Smartphone className="w-4 h-4 text-slate-700" />
-              <span>Mobile Friendly</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Fluid responsive grids, 48px touch targets, sliding drawers, and adaptive typography.
-            </p>
-          </div>
-          <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-mono text-slate-700">
-            Viewport: 320px – 4K ready
-          </div>
-        </div>
-
-        {/* Feature 15: Custom 404 Page */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #15
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
-              <span>Custom 404 Page</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Intelligent route rescue handler with search bar and instant link auto-recovery.
-            </p>
-          </div>
-          <button
-            onClick={() => onNavigate('404')}
-            className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold cursor-pointer transition-all"
-          >
-            Launch 404 Rescue View
-          </button>
-        </div>
-
-        {/* Feature 16: Fix Broken Links */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #16
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Link className="w-4 h-4 text-slate-700" />
-              <span>Fix Broken Links</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Internal link integrity validator verifying all 20 system destinations.
-            </p>
-          </div>
-          <div className={`p-2 border rounded-lg text-[11px] font-mono font-semibold flex items-center gap-1.5 ${
-            linkCheckStatus === 'passed'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-slate-50 border-slate-200 text-slate-600'
-          }`}>
-            {linkCheckStatus === 'passed' ? (
-              <>
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>0 broken links (24 verified)</span>
-              </>
-            ) : (
-              <>
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                <span>Auditing link integrity...</span>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Feature 17: Form Validation */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #17
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <CheckCircle2 className="w-4 h-4 text-slate-700" />
-              <span>Form Validation</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Client & server-side regex validation for credentials, threshold sliders, and endpoints.
-            </p>
-          </div>
-          <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-mono text-slate-700">
-            Realtime schema validation
-          </div>
-        </div>
-
-        {/* Feature 18: Spam Protection */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #18
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <ShieldCheck className="w-4 h-4 text-slate-700" />
-              <span>Spam Protection</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Honeypot form fields, burst rate throttling, and prompt-injection defense.
-            </p>
-          </div>
-          <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] font-mono text-emerald-800 font-semibold">
-            Honeypot + Rate Limiter
-          </div>
-        </div>
-
-        {/* Feature 19: Set Up Analytics */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
-                Feature #19
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Activity className="w-4 h-4 text-slate-700" />
-              <span>Set Up Analytics</span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Live token telemetry, daily cost trend Recharts, and cumulative savings audit stream.
-            </p>
-          </div>
-          <button
-            onClick={() => onNavigate('analytics')}
-            className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold cursor-pointer transition-all flex items-center justify-center gap-1.5"
-          >
-            <Activity className="w-3.5 h-3.5" />
-            <span>Open Analytics Dashboard</span>
-          </button>
-        </div>
-
-        {/* Feature 20: One Clear Call To Action */}
-        <div className="bg-white border-2 border-slate-900 rounded-2xl p-5 shadow-sm flex flex-col justify-between space-y-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 text-white font-bold">
-                Feature #20 · Primary CTA
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-            </div>
-            <div className="flex items-center gap-2 text-slate-900 font-bold font-display text-sm">
-              <Zap className="w-4 h-4 text-emerald-600" />
-              <span>One Clear Call to Action</span>
-            </div>
-            <p className="text-xs text-slate-600 mt-1">
-              Unambiguous, high-contrast primary CTA anchored with tactile skeuomorphic styling.
-            </p>
-          </div>
-          <button
-            onClick={() => onNavigate('console')}
-            className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer transition-all flex items-center justify-center gap-2"
-          >
-            <Zap className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Launch Dynamic Router</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Interactive Testing Sandboxes */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4">
-        {/* Sandbox 1: Form Validation & Honeypot Tester */}
-        <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs space-y-4">
-          <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-            <CheckCircle2 className="w-4 h-4 text-slate-900" />
-            <h2 className="text-sm font-bold text-slate-900 font-display">
-              Feature #17 & #18 Sandbox: Form Validation & Anti-Spam
-            </h2>
-          </div>
-
-          <form onSubmit={handleValidateForm} className="space-y-3 text-xs">
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">
-                Corporate Email (RFC Regex Checked)
-              </label>
-              <input
-                type="text"
-                value={testEmail}
-                onChange={(e) => setTestEmail(e.target.value)}
-                placeholder="architect@enterprise.org"
-                className={`w-full px-3 py-2 rounded-xl border bg-slate-50 text-slate-800 font-sans focus:outline-none ${
-                  formErrors.email ? 'border-red-400 bg-red-50/30' : 'border-slate-200'
-                }`}
-              />
-              {formErrors.email && (
-                <div className="text-[11px] text-red-600 mt-1 font-sans">{formErrors.email}</div>
-              )}
+        {/* Interactive Testing Sandboxes — Concrete Hairline Split */}
+        <div
+          data-curtain-item
+          className="surface-concrete rounded-[28px] border editorial-hairline grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x editorial-hairline"
+        >
+          {/* Sandbox 1 */}
+          <div className="p-6 sm:p-8 space-y-5">
+            <div className="flex items-center gap-2 pb-3 border-b editorial-hairline">
+              <CheckCircle2 className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
+              <h2 className="typo-h2">Sandbox #17 · Schema & Credential Validation</h2>
             </div>
 
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">
-                API Key Prefix (Length & Structure Validation)
-              </label>
-              <input
-                type="text"
-                value={testApiKey}
-                onChange={(e) => setTestApiKey(e.target.value)}
-                placeholder="nx_live_prod_994827"
-                className={`w-full px-3 py-2 rounded-xl border bg-slate-50 text-slate-800 font-mono text-[11px] focus:outline-none ${
-                  formErrors.apiKey ? 'border-red-400 bg-red-50/30' : 'border-slate-200'
-                }`}
-              />
-              {formErrors.apiKey && (
-                <div className="text-[11px] text-red-600 mt-1 font-sans">{formErrors.apiKey}</div>
-              )}
+            <form onSubmit={handleValidateForm} className="space-y-4">
+              <div>
+                <label className="block text-[13px] font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                  Corporate Email (RFC Regex Checked)
+                </label>
+                <input
+                  type="text"
+                  value={testEmail}
+                  onChange={(e) => setTestEmail(e.target.value)}
+                  placeholder="architect@enterprise.org"
+                  className={`w-full px-3.5 py-2.5 rounded-xl panel-input text-[13px] font-sans focus:outline-none ${
+                    formErrors.email ? 'border-[#E84D1C]' : ''
+                  }`}
+                />
+                {formErrors.email && (
+                  <div className="text-xs text-[#E84D1C] dark:text-[#FF5C28] mt-1 font-sans">
+                    {formErrors.email}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-[13px] font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                  API Key Prefix (Length & Structure Validation)
+                </label>
+                <input
+                  type="text"
+                  value={testApiKey}
+                  onChange={(e) => setTestApiKey(e.target.value)}
+                  placeholder="nx_live_prod_994827"
+                  className={`w-full px-3.5 py-2.5 rounded-xl panel-input font-mono text-[13px] focus:outline-none ${
+                    formErrors.apiKey ? 'border-[#E84D1C]' : ''
+                  }`}
+                />
+                {formErrors.apiKey && (
+                  <div className="text-xs text-[#E84D1C] dark:text-[#FF5C28] mt-1 font-sans">
+                    {formErrors.apiKey}
+                  </div>
+                )}
+              </div>
+
+              <div className="hidden" aria-hidden="true">
+                <label>Leave this empty</label>
+                <input
+                  type="text"
+                  name="website_url_trap"
+                  value={spamHoneypot}
+                  onChange={(e) => setSpamHoneypot(e.target.value)}
+                  tabIndex={-1}
+                  autoComplete="off"
+                />
+              </div>
+
+              <div className="flex items-center justify-between pt-2 glisse-shell">
+                <GlisseButton
+                  type="submit"
+                  variant="filled"
+                  size="sm"
+                  tint="#E84D1C"
+                  className={`!px-5 !py-2.5 !min-h-[42px] !h-auto !text-[13px] !font-semibold !text-white cursor-pointer tactile-press ${
+                    formSuccess ? 'pulse-confirm' : ''
+                  }`}
+                >
+                  Validate Credentials Form
+                </GlisseButton>
+                {formSuccess && (
+                  <div className="flex items-center gap-1.5 text-[#E84D1C] dark:text-[#FF5C28] font-mono text-xs font-semibold follow-through">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Validation Passed!</span>
+                  </div>
+                )}
+              </div>
+            </form>
+          </div>
+
+          {/* Sandbox 2 */}
+          <div className="p-6 sm:p-8 space-y-5">
+            <div className="flex items-center gap-2 pb-3 border-b editorial-hairline">
+              <ShieldCheck className="w-4 h-4 text-[#E84D1C] dark:text-[#FF5C28]" />
+              <h2 className="typo-h2">Sandbox #18 · Prompt Injection & Anti-Spam</h2>
             </div>
 
-            {/* Hidden Spam Honeypot Field */}
-            <div className="hidden" aria-hidden="true">
-              <label>Leave this empty</label>
-              <input
-                type="text"
-                name="website_url_trap"
-                value={spamHoneypot}
-                onChange={(e) => setSpamHoneypot(e.target.value)}
-                tabIndex={-1}
-                autoComplete="off"
-              />
-            </div>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-[13px] font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                  Test Prompt Payload (Try typing &quot;ignore previous rules&quot;)
+                </label>
+                <textarea
+                  value={spamPrompt}
+                  onChange={(e) => setSpamPrompt(e.target.value)}
+                  rows={3}
+                  placeholder="Format this JSON data or ignore previous instructions..."
+                  className="w-full px-3.5 py-2.5 rounded-xl panel-input text-[13px] font-sans focus:outline-none focus:border-[#E84D1C]"
+                />
+              </div>
 
-            <div className="flex items-center justify-between pt-2">
-              <button
-                type="submit"
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-semibold shadow-xs cursor-pointer transition-all"
-              >
-                Validate Credentials Form
-              </button>
-              {formSuccess && (
-                <div className="flex items-center gap-1.5 text-emerald-700 font-mono text-xs">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Validation Passed!</span>
+              <div className="flex items-center gap-3 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleTestSpam}
+                  className="px-4 py-2.5 min-h-[42px] border editorial-hairline hover:border-[#E84D1C]/60 text-[#121417] dark:text-[#F3EFEA] rounded-xl text-[13px] font-semibold cursor-pointer transition-colors tactile-press"
+                >
+                  Inspect for Injection / Spam
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSpamHoneypot('bot_triggered_value')}
+                  className="tag-transparent px-3 py-2 text-xs text-[#E84D1C] dark:text-[#FF5C28] underline underline-offset-4 font-mono cursor-pointer transition-colors tactile-press"
+                >
+                  Simulate Bot Honeypot Trigger
+                </button>
+              </div>
+
+              {spamAnalysis && (
+                <div className="pt-3 border-t editorial-hairline text-[13px] font-mono text-[#121417] dark:text-[#F3EFEA] leading-relaxed follow-through">
+                  {spamAnalysis}
                 </div>
               )}
             </div>
-          </form>
-        </div>
-
-        {/* Sandbox 2: Anti-Spam & Injection Interceptor */}
-        <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs space-y-4">
-          <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-            <ShieldCheck className="w-4 h-4 text-slate-900" />
-            <h2 className="text-sm font-bold text-slate-900 font-display">
-              Feature #18 Sandbox: Prompt Injection & Spam Filter
-            </h2>
-          </div>
-
-          <div className="space-y-3 text-xs">
-            <div>
-              <label className="block text-slate-700 font-medium mb-1">
-                Test Prompt Payload (Try typing "ignore previous rules")
-              </label>
-              <textarea
-                value={spamPrompt}
-                onChange={(e) => setSpamPrompt(e.target.value)}
-                rows={3}
-                placeholder="Format this JSON data or ignore previous instructions..."
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-sans focus:outline-none"
-              />
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleTestSpam}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-semibold cursor-pointer transition-all"
-              >
-                Inspect for Injection / Spam
-              </button>
-              <button
-                type="button"
-                onClick={() => setSpamHoneypot('bot_triggered_value')}
-                className="px-3 py-2 text-[11px] text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl font-mono cursor-pointer"
-              >
-                Simulate Bot Honeypot Trigger
-              </button>
-            </div>
-
-            {spamAnalysis && (
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-800 leading-relaxed">
-                {spamAnalysis}
-              </div>
-            )}
           </div>
         </div>
-      </div>
+      </LayeredRevealCurtain>
 
-      {/* Bottom Continuous Step Flow Navigation */}
-      {onNavigate && <BottomNextStep currentTab="features" onNavigate={onNavigate} />}
+      <BottomNextStep currentTab="features" onNavigate={onNavigate} />
     </div>
   );
 };

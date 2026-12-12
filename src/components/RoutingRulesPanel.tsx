@@ -1,480 +1,667 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  ShieldCheck,
   Plus,
   Trash2,
+  Sliders,
+  Shield,
   Zap,
-  Lock,
-  ArrowUpCircle,
-  Ban,
-  TrendingUp,
-  RefreshCw,
-  ChevronDown,
-  ChevronUp,
+  Check,
+  RotateCcw,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
+import { Button as GlisseButton } from 'glisse';
 import {
+  ModelSpec,
+  RoutingPolicyConfig,
   RoutingRule,
-  RuleCondition,
-  RuleAction,
-  RoutingDecisionType,
-  RuleConditionField,
-  RuleConditionOperator,
+  RoutingRuleConditionType,
 } from '../types/router';
-import { showToast } from '../lib/toast';
-import { authHeaders } from '../lib/authHeader';
-
-const CONDITION_FIELDS: { value: RuleConditionField; label: string; numeric: boolean }[] = [
-  { value: 'prompt_contains', label: 'Prompt contains', numeric: false },
-  { value: 'category', label: 'Category equals', numeric: false },
-  { value: 'complexity', label: 'Complexity score', numeric: true },
-  { value: 'token_count', label: 'Token count', numeric: true },
-  { value: 'model_tier', label: 'Routed model tier', numeric: false },
-];
-
-const ACTION_TYPES: { value: RoutingDecisionType; label: string; icon: any }[] = [
-  { value: 'force_local', label: 'Force → Local Edge ($0)', icon: Lock },
-  { value: 'force_cloud_lite', label: 'Force → Cloud Lite', icon: Zap },
-  { value: 'force_cloud_standard', label: 'Force → Cloud Standard', icon: Zap },
-  { value: 'force_flagship', label: 'Force → Flagship', icon: ArrowUpCircle },
-  { value: 'boost_signal', label: 'Boost complexity signal', icon: TrendingUp },
-  { value: 'block_prompt', label: 'Block prompt', icon: Ban },
-];
-
-const OPERATORS: RuleConditionOperator[] = ['equals', 'contains', 'gte', 'lte', 'gt', 'lt'];
+import { DEFAULT_ROUTING_POLICY } from '../lib/classifier';
+import { authFetch } from '../lib/firebase';
 
 interface RoutingRulesPanelProps {
-  onChanged?: () => void;
+  policy: RoutingPolicyConfig;
+  models: ModelSpec[];
+  onUpdatePolicy: (updated: RoutingPolicyConfig) => void;
+  showThresholdControls?: boolean;
 }
 
-export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({ onChanged }) => {
-  const [rules, setRules] = useState<RoutingRule[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [expandedRule, setExpandedRule] = useState<string | null>(null);
-  const [showCreateForm, setShowCreateForm] = useState(false);
+const CONDITION_LABELS: Record<RoutingRuleConditionType, string> = {
+  keyword_match: 'Keyword Match (comma-separated)',
+  regex: 'Regular Expression (Regex)',
+  category: 'Detected Task Category',
+  complexity_gte: 'Complexity Score >=',
+  complexity_lte: 'Complexity Score <=',
+  token_length_gt: 'Input Token Count >',
+  pii_detected: 'PII / Sensitive Data Detected',
+};
 
-  // Create-form state
+const TASK_CATEGORIES = [
+  'text_extraction',
+  'data_formatting',
+  'classification_sentiment',
+  'factual_qa',
+  'summarization',
+  'code_generation',
+  'mathematical_reasoning',
+  'complex_synthesis',
+  'multi_part_composite',
+];
+
+export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
+  policy,
+  models,
+  onUpdatePolicy,
+  showThresholdControls = true,
+}) => {
+  const [localPolicy, setLocalPolicy] = useState<RoutingPolicyConfig>(policy);
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  const [showNewForm, setShowNewForm] = useState(false);
   const [newName, setNewName] = useState('');
-  const [newDescription, setNewDescription] = useState('');
-  const [newPriority, setNewPriority] = useState(100);
-  const [newConditions, setNewConditions] = useState<RuleCondition[]>([
-    { field: 'prompt_contains', operator: 'contains', value: '' },
-  ]);
-  const [newActions, setNewActions] = useState<RuleAction[]>([
-    { type: 'force_local', reason: '' },
-  ]);
-  const [saving, setSaving] = useState(false);
-
-  const fetchRules = useCallback(async () => {
-    try {
-      const res = await fetch('/api/config/rules');
-      if (res.ok) {
-        const data = await res.json();
-        setRules(data.rules || []);
-      }
-    } catch (err) {
-      console.error('Failed to fetch routing rules:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [newConditionType, setNewConditionType] = useState<RoutingRuleConditionType>('keyword_match');
+  const [newConditionValue, setNewConditionValue] = useState('');
+  const [newTargetModelId, setNewTargetModelId] = useState(
+    models[2]?.id || 'gemini-3.1-flash-lite'
+  );
+  const [newReasonTemplate, setNewReasonTemplate] = useState('');
+  const [newPriority, setNewPriority] = useState<number>(1);
+  const [ruleError, setRuleError] = useState<string | null>(null);
+  const [isMutatingRule, setIsMutatingRule] = useState(false);
 
   useEffect(() => {
-    fetchRules();
-  }, [fetchRules]);
+    setLocalPolicy(policy);
+  }, [policy]);
 
-  const handleToggle = async (rule: RoutingRule) => {
+  const handleSaveThresholds = async () => {
+    setSavingPolicy(true);
     try {
-      const res = await fetch(`/api/config/rules/${rule.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ enabled: !rule.enabled }),
-      });
-      if (res.ok) {
-        setRules((current) =>
-          current.map((r) => (r.id === rule.id ? { ...r, enabled: !r.enabled } : r))
-        );
-        showToast(`Rule "${rule.name}" ${rule.enabled ? 'disabled' : 'enabled'}`, 'info');
-        onChanged?.();
-      } else {
-        showToast('Failed to toggle rule', 'error');
-      }
-    } catch {
-      showToast('Failed to toggle rule', 'error');
-    }
-  };
-
-  const handleDelete = async (rule: RoutingRule) => {
-    try {
-      const res = await fetch(`/api/config/rules/${rule.id}`, {
-        method: 'DELETE',
-        headers: authHeaders(),
-      });
-      if (res.ok) {
-        setRules((current) => current.filter((r) => r.id !== rule.id));
-        showToast(`Rule "${rule.name}" deleted`, 'info');
-        onChanged?.();
-      } else {
-        showToast('Failed to delete rule', 'error');
-      }
-    } catch {
-      showToast('Failed to delete rule', 'error');
-    }
-  };
-
-  const handleCreate = async () => {
-    if (!newName.trim()) {
-      showToast('Rule name is required.', 'error');
-      return;
-    }
-    const validConditions = newConditions.filter((c) => String(c.value).trim() !== '');
-    if (validConditions.length === 0) {
-      showToast('At least one condition with a value is required.', 'error');
-      return;
-    }
-    const validActions = newActions.filter((a) => a.reason.trim() !== '');
-    if (validActions.length === 0) {
-      showToast('At least one action with a reason is required.', 'error');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const res = await fetch('/api/config/rules', {
+      const res = await authFetch('/api/config/routing-policy', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify(localPolicy),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        onUpdatePolicy(data.policy || localPolicy);
+        setSavedNotice(true);
+        setTimeout(() => setSavedNotice(false), 2200);
+      }
+    } catch (err) {
+      console.error('Failed to save policy:', err);
+    } finally {
+      setSavingPolicy(false);
+    }
+  };
+
+  const handleResetDefaults = async () => {
+    try {
+      const res = await authFetch('/api/config/routing-policy', {
+        method: 'POST',
+        body: JSON.stringify(DEFAULT_ROUTING_POLICY),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        onUpdatePolicy(data.policy || DEFAULT_ROUTING_POLICY);
+      }
+    } catch (err) {
+      console.error('Failed to reset policy:', err);
+    }
+  };
+
+  const handleCreateRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim()) {
+      setRuleError('Please provide a clear rule name.');
+      return;
+    }
+    if (newConditionType !== 'pii_detected' && !newConditionValue.trim()) {
+      setRuleError('Please provide a condition value.');
+      return;
+    }
+
+    setIsMutatingRule(true);
+    setRuleError(null);
+    try {
+      const res = await authFetch('/api/config/rules', {
+        method: 'POST',
         body: JSON.stringify({
           name: newName.trim(),
-          description: newDescription.trim(),
-          priority: newPriority,
+          conditionType: newConditionType,
+          conditionValue:
+            newConditionType === 'pii_detected' && !newConditionValue.trim()
+              ? 'ssn,pii,hipaa,gdpr'
+              : newConditionValue.trim(),
+          targetModelId: newTargetModelId,
+          reasonTemplate:
+            newReasonTemplate.trim() ||
+            `Admin Rule "${newName.trim()}" matched (${newConditionType}: ${newConditionValue.trim()}) → routed to ${newTargetModelId}.`,
+          priority: Number(newPriority) || 1,
           enabled: true,
-          conditions: validConditions,
-          actions: validActions,
         }),
       });
-      if (res.ok) {
-        showToast(`Rule "${newName.trim()}" created and active`, 'success');
-        setNewName('');
-        setNewDescription('');
-        setNewPriority(100);
-        setNewConditions([{ field: 'prompt_contains', operator: 'contains', value: '' }]);
-        setNewActions([{ type: 'force_local', reason: '' }]);
-        setShowCreateForm(false);
-        await fetchRules();
-        onChanged?.();
-      } else {
-        const data = await res.json().catch(() => ({}));
-        showToast(data.error || 'Failed to create rule', 'error');
+      const data = await res.json();
+      if (!res.ok) {
+        setRuleError(data.error || 'Failed to create rule.');
+        return;
       }
-    } catch {
-      showToast('Failed to create rule', 'error');
+      if (data.policy) {
+        onUpdatePolicy(data.policy);
+      }
+      setNewName('');
+      setNewConditionValue('');
+      setNewReasonTemplate('');
+      setShowNewForm(false);
+    } catch (err: any) {
+      setRuleError(err?.message || 'Error creating rule.');
     } finally {
-      setSaving(false);
+      setIsMutatingRule(false);
     }
   };
 
-  const setCondition = (index: number, patch: Partial<RuleCondition>) => {
-    setNewConditions((current) => current.map((c, i) => (i === index ? { ...c, ...patch } : c)));
+  const handleToggleRule = async (rule: RoutingRule) => {
+    try {
+      const res = await authFetch(`/api/config/rules/${rule.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled: !rule.enabled }),
+      });
+      const data = await res.json();
+      if (res.ok && data.policy) {
+        onUpdatePolicy(data.policy);
+      }
+    } catch (err) {
+      console.error('Toggle rule failed:', err);
+    }
   };
 
-  const setAction = (index: number, patch: Partial<RuleAction>) => {
-    setNewActions((current) => current.map((a, i) => (i === index ? { ...a, ...patch } : a)));
+  const handleAdjustPriority = async (rule: RoutingRule, delta: number) => {
+    const nextPriority = Math.max(1, rule.priority + delta);
+    try {
+      const res = await authFetch(`/api/config/rules/${rule.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ priority: nextPriority }),
+      });
+      const data = await res.json();
+      if (res.ok && data.policy) {
+        onUpdatePolicy(data.policy);
+      }
+    } catch (err) {
+      console.error('Priority update failed:', err);
+    }
   };
 
-  if (loading) {
-    return (
-      <div className="bg-white/85 dark:bg-slate-900/85 border border-[#CBD8E8] dark:border-slate-800 rounded-3xl p-6 space-y-3">
-        {[1, 2, 3].map((i) => (
-          <div key={i} className="animate-pulse h-14 rounded-2xl bg-[#CBD8E8]/40 dark:bg-slate-700/40" />
-        ))}
-      </div>
-    );
-  }
+  const handleDeleteRule = async (ruleId: string) => {
+    try {
+      const res = await authFetch(`/api/config/rules/${ruleId}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (res.ok && data.policy) {
+        onUpdatePolicy(data.policy);
+      }
+    } catch (err) {
+      console.error('Delete rule failed:', err);
+    }
+  };
+
+  const rules = [...(policy.customRules || [])].sort((a, b) => a.priority - b.priority);
 
   return (
-    <div className="bg-white/85 dark:bg-slate-900/85 border border-[#CBD8E8] dark:border-slate-800 rounded-3xl p-6 sm:p-7 space-y-4 shadow-xs backdrop-blur-xl transition-colors">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-[#0F1B31] dark:bg-sky-500 text-white dark:text-slate-950 flex items-center justify-center">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-            <h3 className="text-base font-[520] tracking-[-0.02em] text-[#020C21] dark:text-slate-100 font-display">
-              Governance Rules Engine
-            </h3>
+    <div className="space-y-8">
+      {/* Custom Deterministic Routing Rules Section */}
+      <div className="space-y-5">
+        <div className="flex items-center justify-between flex-wrap gap-3 pb-4 border-b editorial-hairline">
+          <div className="space-y-1">
+            <h3 className="typo-h2">Administrator Conditional Routing Rules</h3>
+            <p className="typo-body text-[13px] text-[#585B60] dark:text-[#989690]">
+              Evaluated in strict priority order before numeric complexity cutoffs. Every matched rule writes its rationale into the request audit log.
+            </p>
           </div>
-          <p className="text-[11px] text-[#59627E] dark:text-slate-400 font-sans mt-1">
-            {rules.filter((r) => r.enabled).length} of {rules.length} rules active · evaluated in priority order on every routed request
-          </p>
+
+          <div className="glisse-shell">
+            <GlisseButton
+              variant="filled"
+              size="sm"
+              tint={showNewForm ? '#121417' : '#E84D1C'}
+              onClick={() => {
+                setNewPriority(rules.length + 1);
+                setShowNewForm((prev) => !prev);
+              }}
+              className="!px-4 !py-2.5 !min-h-[40px] !h-auto !text-[13px] !font-medium !text-white cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5">
+                <Plus className="w-3.5 h-3.5" />
+                <span>{showNewForm ? 'Cancel New Rule' : 'Add Routing Rule'}</span>
+              </span>
+            </GlisseButton>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={fetchRules}
-            className="px-3 py-1.5 rounded-full bg-[#E6EDF6] dark:bg-slate-800 border border-[#CBD8E8] dark:border-slate-700 text-xs font-mono text-[#59627E] dark:text-slate-400 hover:text-[#020C21] dark:hover:text-slate-100 transition-colors cursor-pointer flex items-center gap-1.5"
+
+        {/* Create New Rule Inline Form */}
+        {showNewForm && (
+          <form
+            onSubmit={handleCreateRule}
+            className="p-6 rounded-[24px] surface-concrete border editorial-hairline space-y-4 origin-pop-top"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Refresh</span>
-          </button>
-          <button
-            onClick={() => setShowCreateForm(!showCreateForm)}
-            className="px-4 py-1.5 rounded-full bg-[#0F1B31] dark:bg-sky-500 hover:bg-[#1A2B45] dark:hover:bg-sky-400 text-white dark:text-slate-950 text-xs font-semibold shadow-sm cursor-pointer transition-all flex items-center gap-1.5"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Rule</span>
-          </button>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                  Rule Name
+                </label>
+                <input
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="e.g., Force Legal Contracts to Pro"
+                  className="w-full rounded-xl px-3.5 py-2.5 text-[13px] panel-input"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                  Priority Order
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={99}
+                  value={newPriority}
+                  onChange={(e) => setNewPriority(Number(e.target.value))}
+                  className="w-full rounded-xl px-3.5 py-2.5 text-[13px] font-mono panel-input"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                  Target Model
+                </label>
+                <select
+                  value={newTargetModelId}
+                  onChange={(e) => setNewTargetModelId(e.target.value)}
+                  className="w-full rounded-xl px-3.5 py-2.5 text-[13px] font-mono panel-input"
+                >
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.tier === 'local' ? '$0' : `$${m.inputCostPer1M}/1M`})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                  Trigger Condition Type
+                </label>
+                <select
+                  value={newConditionType}
+                  onChange={(e) => {
+                    const val = e.target.value as RoutingRuleConditionType;
+                    setNewConditionType(val);
+                    if (val === 'category') setNewConditionValue('code_generation');
+                    else if (val === 'complexity_gte') setNewConditionValue('75');
+                    else if (val === 'complexity_lte') setNewConditionValue('30');
+                    else if (val === 'token_length_gt') setNewConditionValue('400');
+                    else if (val === 'pii_detected') setNewConditionValue('ssn,pii,hipaa,gdpr');
+                    else setNewConditionValue('');
+                  }}
+                  className="w-full rounded-xl px-3.5 py-2.5 text-[13px] panel-input"
+                >
+                  {Object.entries(CONDITION_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                  Condition Value
+                </label>
+                {newConditionType === 'category' ? (
+                  <select
+                    value={newConditionValue}
+                    onChange={(e) => setNewConditionValue(e.target.value)}
+                    className="w-full rounded-xl px-3.5 py-2.5 text-[13px] font-mono panel-input"
+                  >
+                    {TASK_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={newConditionValue}
+                    onChange={(e) => setNewConditionValue(e.target.value)}
+                    placeholder={
+                      newConditionType === 'keyword_match'
+                        ? 'contract, nda, legal, compliance'
+                        : newConditionType === 'regex'
+                        ? '^SELECT\\s+.*FROM'
+                        : '80'
+                    }
+                    className="w-full rounded-xl px-3.5 py-2.5 text-[13px] font-mono panel-input"
+                  />
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#121417] dark:text-[#F3EFEA] mb-1.5">
+                Audit Reasoning Description (displayed in request log when triggered)
+              </label>
+              <input
+                type="text"
+                value={newReasonTemplate}
+                onChange={(e) => setNewReasonTemplate(e.target.value)}
+                placeholder="e.g., Legal & NDA clauses escalated to Frontier reasoning to preserve contractual nuance."
+                className="w-full rounded-xl px-3.5 py-2.5 text-[13px] panel-input"
+              />
+            </div>
+
+            {ruleError && <p className="text-[13px] text-[#E84D1C] font-medium">{ruleError}</p>}
+
+            <div className="flex justify-end gap-3 glisse-shell">
+              <button
+                type="button"
+                onClick={() => setShowNewForm(false)}
+                className="tag-transparent px-4 py-2 text-[13px] font-medium text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <GlisseButton
+                type="submit"
+                variant="filled"
+                size="sm"
+                tint="#E84D1C"
+                loading={isMutatingRule}
+                className="!px-5 !py-2.5 !min-h-[40px] !h-auto !text-[13px] !font-semibold !text-white cursor-pointer"
+              >
+                {isMutatingRule ? 'Saving Rule...' : 'Save Active Rule'}
+              </GlisseButton>
+            </div>
+          </form>
+        )}
+
+        {/* Rules Table — Flat Hairline Container */}
+        <div className="overflow-x-auto border-y editorial-hairline">
+          <table className="w-full text-left text-[13px]">
+            <thead>
+              <tr className="border-b editorial-hairline text-[#585B60] dark:text-[#989690] font-mono text-[11px] uppercase tracking-[0.12em]">
+                <th className="py-3.5 px-3.5 font-semibold">Priority</th>
+                <th className="py-3.5 px-3.5 font-semibold">Rule Name & Reasoning</th>
+                <th className="py-3.5 px-3.5 font-semibold">Trigger Condition</th>
+                <th className="py-3.5 px-3.5 font-semibold">Target Model</th>
+                <th className="py-3.5 px-3.5 font-semibold text-right">Hits</th>
+                <th className="py-3.5 px-3.5 font-semibold text-right">Status & Controls</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y editorial-hairline">
+              {rules.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-sm text-[#585B60] dark:text-[#989690]">
+                    No custom routing rules configured. Add a rule above to override default score thresholds.
+                  </td>
+                </tr>
+              ) : (
+                rules.map((rule) => {
+                  const targetModel = models.find((m) => m.id === rule.targetModelId);
+                  return (
+                    <tr
+                      key={rule.id}
+                      className={`transition-colors ${
+                        rule.enabled
+                          ? 'hover:bg-[#DFDAD1]/35 dark:hover:bg-[#1D2026]/70'
+                          : 'opacity-55'
+                      }`}
+                    >
+                      <td className="py-3.5 px-3.5 font-mono tabular-nums whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-[#121417] dark:text-[#F3EFEA]">
+                            #{rule.priority}
+                          </span>
+                          <div className="flex flex-col">
+                            <button
+                              type="button"
+                              onClick={() => handleAdjustPriority(rule, -1)}
+                              className="p-0.5 text-[#585B60] hover:text-[#E84D1C] cursor-pointer"
+                              title="Increase priority"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleAdjustPriority(rule, 1)}
+                              className="p-0.5 text-[#585B60] hover:text-[#E84D1C] cursor-pointer"
+                              title="Decrease priority"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-3.5 max-w-[280px]">
+                        <div className="font-semibold text-[#121417] dark:text-[#F3EFEA]">
+                          {rule.name}
+                        </div>
+                        <div className="text-xs text-[#585B60] dark:text-[#989690] line-clamp-2 mt-0.5">
+                          {rule.reasonTemplate}
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-3.5 font-mono text-xs">
+                        <div className="text-[#585B60] dark:text-[#989690]">
+                          {rule.conditionType}
+                        </div>
+                        <div className="text-[#121417] dark:text-[#F3EFEA] font-medium truncate max-w-[190px]">
+                          {rule.conditionValue || 'auto'}
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-3.5 font-mono text-xs whitespace-nowrap">
+                        <div className="font-semibold text-[#121417] dark:text-[#F3EFEA]">
+                          {targetModel?.name || rule.targetModelId}
+                        </div>
+                        <div className="text-[11px] text-[#585B60] dark:text-[#989690]">
+                          {targetModel?.tier === 'local'
+                            ? '$0.00 / 1M'
+                            : `$${targetModel?.inputCostPer1M}/1M in`}
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-3.5 text-right font-mono font-semibold tabular-nums text-[#121417] dark:text-[#F3EFEA]">
+                        {rule.hitCount || 0}
+                      </td>
+
+                      <td className="py-3.5 px-3.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleRule(rule)}
+                            className={`tag-transparent px-2 py-1 text-xs font-mono font-semibold cursor-pointer transition-colors ${
+                              rule.enabled
+                                ? 'text-[#E84D1C]'
+                                : 'text-[#585B60] dark:text-[#989690]'
+                            }`}
+                          >
+                            {rule.enabled ? 'Enabled' : 'Disabled'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRule(rule.id)}
+                            aria-label={`Delete rule ${rule.name}`}
+                            className="p-1.5 rounded-lg text-[#585B60] hover:text-[#E84D1C] transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 
-      {/* Create form */}
-      {showCreateForm && (
-        <div className="p-4 rounded-2xl border border-dashed border-[#0F1B31]/30 dark:border-sky-500/40 bg-[#E6EDF6]/40 dark:bg-slate-800/40 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Rule name (e.g. Weekend Cost Cap)"
-              className="sm:col-span-2 bg-white dark:bg-slate-900 border border-[#CBD8E8] dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-[#020C21] dark:text-slate-100 placeholder-[#59627E] dark:placeholder-slate-500 focus:outline-none focus:border-[#0F1B31] dark:focus:border-sky-500"
-            />
-            <input
-              type="number"
-              value={newPriority}
-              onChange={(e) => setNewPriority(Number(e.target.value))}
-              placeholder="Priority (lower = first)"
-              className="bg-white dark:bg-slate-900 border border-[#CBD8E8] dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-[#020C21] dark:text-slate-100 placeholder-[#59627E] dark:placeholder-slate-500 focus:outline-none focus:border-[#0F1B31] dark:focus:border-sky-500"
-            />
-          </div>
-          <input
-            type="text"
-            value={newDescription}
-            onChange={(e) => setNewDescription(e.target.value)}
-            placeholder="Description of what this rule governs…"
-            className="w-full bg-white dark:bg-slate-900 border border-[#CBD8E8] dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-[#020C21] dark:text-slate-100 placeholder-[#59627E] dark:placeholder-slate-500 focus:outline-none focus:border-[#0F1B31] dark:focus:border-sky-500"
-          />
-
-          {/* Conditions */}
-          <div className="space-y-2">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-[#59627E] dark:text-slate-400 font-semibold">
-              When ALL of these conditions match:
+      {/* Complexity Cutoffs & Global Policy Guardrails */}
+      {showThresholdControls && (
+        <div className="surface-concrete rounded-[28px] border editorial-hairline p-6 sm:p-8 space-y-6 transition-colors">
+          <div className="flex items-center justify-between flex-wrap gap-3 pb-4 border-b editorial-hairline">
+            <div className="space-y-1">
+              <h3 className="typo-h2">Fallback Complexity Thresholds & Guardrails</h3>
+              <p className="typo-body text-[13px] text-[#585B60] dark:text-[#989690]">
+                Applied whenever no custom rule above matches the incoming request.
+              </p>
             </div>
-            {newConditions.map((cond, index) => (
-              <div key={index} className="flex flex-col sm:flex-row gap-2">
-                <select
-                  value={cond.field}
-                  onChange={(e) => {
-                    const field = e.target.value as RuleConditionField;
-                    const numeric = CONDITION_FIELDS.find((f) => f.value === field)?.numeric;
-                    setCondition(index, {
-                      field,
-                      operator: numeric ? 'gte' : 'contains',
-                      value: numeric ? 50 : '',
-                    });
-                  }}
-                  className="sm:w-40 bg-white dark:bg-slate-900 border border-[#CBD8E8] dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-mono text-[#020C21] dark:text-slate-100 cursor-pointer focus:outline-none"
-                >
-                  {CONDITION_FIELDS.map((f) => (
-                    <option key={f.value} value={f.value}>{f.label}</option>
-                  ))}
-                </select>
-                <select
-                  value={cond.operator}
-                  onChange={(e) => setCondition(index, { operator: e.target.value as RuleConditionOperator })}
-                  className="sm:w-28 bg-white dark:bg-slate-900 border border-[#CBD8E8] dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-mono text-[#020C21] dark:text-slate-100 cursor-pointer focus:outline-none"
-                >
-                  {OPERATORS.map((op) => (
-                    <option key={op} value={op}>{op}</option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={String(cond.value)}
-                  onChange={(e) => {
-                    const numeric = CONDITION_FIELDS.find((f) => f.value === cond.field)?.numeric;
-                    setCondition(index, { value: numeric ? Number(e.target.value) || 0 : e.target.value });
-                  }}
-                  placeholder="Value…"
-                  className="flex-1 bg-white dark:bg-slate-900 border border-[#CBD8E8] dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-mono text-[#020C21] dark:text-slate-100 placeholder-[#59627E] dark:placeholder-slate-500 focus:outline-none focus:border-[#0F1B31] dark:focus:border-sky-500"
-                />
-                {newConditions.length > 1 && (
-                  <button
-                    onClick={() => setNewConditions((c) => c.filter((_, i) => i !== index))}
-                    className="px-2.5 py-2 rounded-xl text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                    aria-label="Remove condition"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            ))}
-            <button
-              onClick={() => setNewConditions((c) => [...c, { field: 'complexity', operator: 'gte', value: 50 }])}
-              className="text-[11px] font-mono text-sky-700 dark:text-sky-400 hover:underline cursor-pointer flex items-center gap-1"
-            >
-              <Plus className="w-3 h-3" /> Add condition
-            </button>
-          </div>
 
-          {/* Actions */}
-          <div className="space-y-2">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-[#59627E] dark:text-slate-400 font-semibold">
-              Then perform:
+            <div className="flex items-center gap-3 glisse-shell">
+              <button
+                type="button"
+                onClick={handleResetDefaults}
+                className="tag-transparent px-3 py-2 text-[13px] font-mono text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA] flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Defaults</span>
+              </button>
+              <GlisseButton
+                variant="filled"
+                size="sm"
+                tint="#E84D1C"
+                loading={savingPolicy}
+                onClick={handleSaveThresholds}
+                className={`!px-4 !py-2.5 !min-h-[40px] !h-auto !text-[13px] !font-semibold !text-white cursor-pointer ${
+                  savedNotice ? 'pulse-confirm' : ''
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <span key={savedNotice ? 'saved' : 'save'} className="icon-crossfade inline-flex">
+                    {savedNotice ? <Check className="w-3.5 h-3.5" /> : <Sliders className="w-3.5 h-3.5" />}
+                  </span>
+                  <span>
+                    {savedNotice ? 'Thresholds Saved' : savingPolicy ? 'Saving...' : 'Save Thresholds'}
+                  </span>
+                </span>
+              </GlisseButton>
             </div>
-            {newActions.map((action, index) => (
-              <div key={index} className="flex flex-col sm:flex-row gap-2">
-                <select
-                  value={action.type}
-                  onChange={(e) => setAction(index, { type: e.target.value as RoutingDecisionType })}
-                  className="sm:w-56 bg-white dark:bg-slate-900 border border-[#CBD8E8] dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-mono text-[#020C21] dark:text-slate-100 cursor-pointer focus:outline-none"
-                >
-                  {ACTION_TYPES.map((a) => (
-                    <option key={a.value} value={a.value}>{a.label}</option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={action.reason}
-                  onChange={(e) => setAction(index, { reason: e.target.value })}
-                  placeholder="Audit reason (recorded on every matched trace)…"
-                  className="flex-1 bg-white dark:bg-slate-900 border border-[#CBD8E8] dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-mono text-[#020C21] dark:text-slate-100 placeholder-[#59627E] dark:placeholder-slate-500 focus:outline-none focus:border-[#0F1B31] dark:focus:border-sky-500"
-                />
-                {newActions.length > 1 && (
-                  <button
-                    onClick={() => setNewActions((a) => a.filter((_, i) => i !== index))}
-                    className="px-2.5 py-2 rounded-xl text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                    aria-label="Remove action"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            ))}
-            <button
-              onClick={() => setNewActions((a) => [...a, { type: 'force_cloud_lite', reason: '' }])}
-              className="text-[11px] font-mono text-sky-700 dark:text-sky-400 hover:underline cursor-pointer flex items-center gap-1"
-            >
-              <Plus className="w-3 h-3" /> Add action
-            </button>
           </div>
 
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              onClick={() => setShowCreateForm(false)}
-              className="px-4 py-2 rounded-full bg-[#E6EDF6] dark:bg-slate-800 text-[#020C21] dark:text-slate-200 text-xs font-semibold cursor-pointer transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleCreate}
-              disabled={saving}
-              className="px-5 py-2 rounded-full bg-[#0F1B31] dark:bg-sky-500 hover:bg-[#1A2B45] dark:hover:bg-sky-400 text-white dark:text-slate-950 text-xs font-semibold shadow-sm cursor-pointer transition-all disabled:opacity-50"
-            >
-              {saving ? 'Creating…' : 'Create Rule'}
-            </button>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div className="space-y-5">
+              <div className="space-y-2">
+                <div className="flex justify-between text-[13px] font-mono">
+                  <span className="font-semibold text-[#121417] dark:text-[#F3EFEA]">
+                    Local Edge Cutoff (Score 0 – {localPolicy.localThreshold})
+                  </span>
+                  <span className="tag-transparent font-bold text-[#E84D1C] tabular-nums">
+                    {localPolicy.localThreshold} / 100
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={5}
+                  max={60}
+                  value={localPolicy.localThreshold}
+                  onChange={(e) =>
+                    setLocalPolicy({
+                      ...localPolicy,
+                      localThreshold: Number(e.target.value),
+                      preset: 'custom',
+                    })
+                  }
+                  className="w-full accent-[#E84D1C] cursor-pointer"
+                />
+                <div className="text-xs text-[#585B60] dark:text-[#989690]">
+                  Requests scoring ≤ {localPolicy.localThreshold} stay on Local Edge hardware ($0.00 cost).
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex justify-between text-[13px] font-mono">
+                  <span className="font-semibold text-[#121417] dark:text-[#F3EFEA]">
+                    Frontier Escalation Cutoff (Score &gt; {localPolicy.cloudLiteThreshold})
+                  </span>
+                  <span className="tag-transparent font-bold text-[#121417] dark:text-[#F3EFEA] tabular-nums">
+                    {localPolicy.cloudLiteThreshold} / 100
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={localPolicy.localThreshold + 5}
+                  max={92}
+                  value={localPolicy.cloudLiteThreshold}
+                  onChange={(e) =>
+                    setLocalPolicy({
+                      ...localPolicy,
+                      cloudLiteThreshold: Number(e.target.value),
+                      preset: 'custom',
+                    })
+                  }
+                  className="w-full accent-[#E84D1C] cursor-pointer"
+                />
+                <div className="text-xs text-[#585B60] dark:text-[#989690]">
+                  Requests above {localPolicy.cloudLiteThreshold} escalate to Gemini 3.1 Pro Flagship.
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-5 pt-1">
+              <label className="flex items-start gap-3 pb-4 border-b editorial-hairline cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={localPolicy.privacyStrictLocal}
+                  onChange={(e) =>
+                    setLocalPolicy({
+                      ...localPolicy,
+                      privacyStrictLocal: e.target.checked,
+                    })
+                  }
+                  className="mt-1 accent-[#E84D1C] cursor-pointer"
+                />
+                <div>
+                  <div className="text-[13px] font-semibold text-[#121417] dark:text-[#F3EFEA] flex items-center gap-1.5">
+                    <Shield className="w-4 h-4 text-[#E84D1C]" />
+                    <span>Enforce Zero-Egress Local Lock on PII</span>
+                  </div>
+                  <p className="text-xs text-[#585B60] dark:text-[#989690] mt-1">
+                    Always blocks external cloud routing when SSN, HIPAA, GDPR, or medical identifiers appear.
+                  </p>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={localPolicy.enableAutoDecomposition}
+                  onChange={(e) =>
+                    setLocalPolicy({
+                      ...localPolicy,
+                      enableAutoDecomposition: e.target.checked,
+                    })
+                  }
+                  className="mt-1 accent-[#E84D1C] cursor-pointer"
+                />
+                <div>
+                  <div className="text-[13px] font-semibold text-[#121417] dark:text-[#F3EFEA] flex items-center gap-1.5">
+                    <Zap className="w-4 h-4 text-[#E84D1C]" />
+                    <span>Enable Multi-Part Sub-Task Splitting</span>
+                  </div>
+                  <p className="text-xs text-[#585B60] dark:text-[#989690] mt-1">
+                    Splits composite requests into discrete sub-prompts routed independently across tiers.
+                  </p>
+                </div>
+              </label>
+            </div>
           </div>
         </div>
       )}
-
-      {/* Rules list */}
-      <div className="space-y-2.5">
-        {rules.length === 0 && (
-          <div className="py-8 text-center text-xs text-[#59627E] dark:text-slate-400 font-sans italic">
-            No governance rules defined. Create one above to enforce deterministic dispatch policies.
-          </div>
-        )}
-        {rules.map((rule) => {
-          const isExpanded = expandedRule === rule.id;
-          return (
-            <div
-              key={rule.id}
-              className={`rounded-2xl border transition-colors ${
-                rule.enabled
-                  ? 'bg-white/70 dark:bg-slate-800/50 border-[#CBD8E8] dark:border-slate-700'
-                  : 'bg-slate-50/60 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800 opacity-70'
-              }`}
-            >
-              <div className="flex items-center gap-3 p-3.5">
-                <button
-                  onClick={() => setExpandedRule(isExpanded ? null : rule.id)}
-                  className="flex-1 flex items-center gap-3 text-left min-w-0 cursor-pointer group"
-                >
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${rule.enabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`text-xs font-bold font-mono truncate ${rule.enabled ? 'text-[#020C21] dark:text-slate-100' : 'text-slate-500 dark:text-slate-500 line-through'}`}>
-                        {rule.name}
-                      </span>
-                      <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-[#E6EDF6] dark:bg-slate-800 text-[#59627E] dark:text-slate-400">
-                        P{rule.priority}
-                      </span>
-                    </div>
-                    <p className="text-[10px] text-[#59627E] dark:text-slate-400 font-sans truncate mt-0.5">
-                      {rule.description || `${rule.conditions.length} condition(s) → ${rule.actions.length} action(s)`}
-                    </p>
-                  </div>
-                  {isExpanded ? (
-                    <ChevronUp className="w-4 h-4 text-[#59627E] dark:text-slate-400 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-[#59627E] dark:text-slate-400 shrink-0" />
-                  )}
-                </button>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    onClick={() => handleToggle(rule)}
-                    className={`relative w-9 h-5 rounded-full transition-colors cursor-pointer ${
-                      rule.enabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
-                    }`}
-                    title={rule.enabled ? 'Disable rule' : 'Enable rule'}
-                    aria-label={rule.enabled ? 'Disable rule' : 'Enable rule'}
-                  >
-                    <span
-                      className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${
-                        rule.enabled ? 'left-[18px]' : 'left-0.5'
-                      }`}
-                    />
-                  </button>
-                  <button
-                    onClick={() => handleDelete(rule)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                    aria-label={`Delete rule ${rule.name}`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              {isExpanded && (
-                <div className="px-4 pb-4 pt-0 space-y-2 text-[11px] font-mono">
-                  <div className="p-2.5 rounded-xl bg-[#E6EDF6]/50 dark:bg-slate-900/50 border border-[#CBD8E8] dark:border-slate-700 space-y-1">
-                    <div className="text-[9px] uppercase tracking-wider text-[#59627E] dark:text-slate-500 font-semibold">Conditions (all must match)</div>
-                    {rule.conditions.map((c, i) => (
-                      <div key={i} className="text-[#0F182F] dark:text-slate-300">
-                        <span className="text-sky-700 dark:text-sky-400 font-semibold">{c.field}</span>{' '}
-                        <span className="text-[#59627E] dark:text-slate-400">{c.operator}</span>{' '}
-                        <span className="font-bold">{String(c.value)}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-[#E6EDF6]/50 dark:bg-slate-900/50 border border-[#CBD8E8] dark:border-slate-700 space-y-1">
-                    <div className="text-[9px] uppercase tracking-wider text-[#59627E] dark:text-slate-500 font-semibold">Actions</div>
-                    {rule.actions.map((a, i) => (
-                      <div key={i} className="text-[#0F182F] dark:text-slate-300">
-                        <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{a.type}</span>
-                        {a.targetModelId && <span> → {a.targetModelId}</span>}
-                        {a.signalWeight !== undefined && <span> (weight {a.signalWeight > 0 ? '+' : ''}{a.signalWeight})</span>}
-                        <span className="text-[#59627E] dark:text-slate-400"> — {a.reason}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="text-[9px] text-[#59627E] dark:text-slate-500 flex justify-between">
-                    <span>Created by {rule.createdBy}</span>
-                    <span>Updated {new Date(rule.updatedAt).toLocaleDateString()}</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 };
