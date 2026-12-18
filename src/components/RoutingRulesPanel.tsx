@@ -283,7 +283,7 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                 >
                   {models.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.name} ({m.tier === 'local' ? '$0' : `$${m.inputCostPer1M}/1M`})
+                      {m.name} ({m.tier === 'local' ? `$${m.inputCostPer1M}/1M local` : `$${m.inputCostPer1M}/1M`})
                     </option>
                   ))}
                 </select>
@@ -470,7 +470,7 @@ export const RoutingRulesPanel: React.FC<RoutingRulesPanelProps> = ({
                         </div>
                         <div className="text-[10px] text-[#585B60] dark:text-[#989690]">
                           {targetModel?.tier === 'local'
-                            ? '$0.00/1M'
+                            ? `$${targetModel?.inputCostPer1M}/1M local`
                             : `$${targetModel?.inputCostPer1M}/1M`}
                         </div>
                       </td>

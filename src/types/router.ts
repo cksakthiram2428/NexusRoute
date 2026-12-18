@@ -3,16 +3,19 @@ export type ModelTier = 'local' | 'cloud_lite' | 'cloud_standard' | 'cloud_flags
 export interface ModelSpec {
   id: string;
   name: string;
-  provider: 'Local / Edge' | 'Google Gemini' | 'OpenAI' | 'Anthropic';
+  provider: 'Local / Edge' | 'Google Gemini' | 'OpenAI' | 'Anthropic' | 'Custom Provider';
   tier: ModelTier;
-  inputCostPer1M: number; // in USD
+  inputCostPer1M: number; // in USD (for local models, represents amortized hardware/compute cost > $0)
   outputCostPer1M: number; // in USD
   latencyAvgMs: number;
   reasoningCapability: number; // 0-100 score
   maxContext: number;
   description: string;
-  status: 'online' | 'standby' | 'custom_endpoint';
+  status: 'online' | 'standby' | 'custom_endpoint' | 'offline';
   isLocal: boolean;
+  providerModelName?: string;
+  capabilities?: string[];
+  supportsPrivacy?: boolean;
 }
 
 export interface ModelHealthStatus {
@@ -21,12 +24,63 @@ export interface ModelHealthStatus {
   provider: string;
   tier: ModelTier;
   status: 'online' | 'degraded' | 'offline';
+  available?: boolean;
   latencyMs: number;
   throughputTokensPerSec: number;
   uptimePercent: number;
   lastChecked: string;
-  egressMode: 'Local Edge ($0)' | 'TLS 1.3 Cloud';
+  egressMode: 'Local Edge (Trusted)' | 'Local Edge' | 'TLS 1.3 Cloud';
   isLocal: boolean;
+  circuitState?: 'closed' | 'open' | 'half_open';
+  errorMessage?: string;
+  detectedModels?: string[];
+}
+
+export type ComplexityClass = 0 | 1 | 2 | 3;
+export type ComplexityClassLabel = 'Simple' | 'Moderate' | 'Complex' | 'Expert';
+
+export interface ClassifierFeatureSummary {
+  tokenCount: number;
+  sentenceCount: number;
+  subtaskCount: number;
+  reasoningDepth: number; // 0 - 1
+  mathIntensity: number; // 0 - 1
+  codeComplexity: number; // 0 - 1
+  contextRequirement: number; // 0 - 1
+  expectedOutputLength: number; // estimated tokens
+  requiredCapabilities: string[];
+}
+
+export interface ClassifierPrediction {
+  predictedClass: ComplexityClass;
+  classLabel: ComplexityClassLabel;
+  probabilities: [number, number, number, number];
+  confidence: number;
+  modelSource: 'onnx_mlp' | 'calibrated_weights';
+  features: ClassifierFeatureSummary;
+  thresholdsUsed: {
+    localThreshold: number;
+    cloudLiteThreshold: number;
+  };
+}
+
+export type PrivacyCategory =
+  | 'pii'
+  | 'secret_api_key'
+  | 'password_credential'
+  | 'auth_token'
+  | 'financial_identifier'
+  | 'medical_phi'
+  | 'confidential_business';
+
+export interface PrivacyGuardResult {
+  sensitive: boolean;
+  riskLevel: 'none' | 'low' | 'high' | 'critical';
+  categories: PrivacyCategory[];
+  reasons: string[];
+  blockedCloud: boolean;
+  redactedText: string;
+  detectedCount: number;
 }
 
 export type TaskCategory =
@@ -55,6 +109,7 @@ export interface SubTask {
   flagshipCost: number;
   estimatedSavingsPercent: number;
   dependencies: string[]; // subtask IDs it depends on
+  executionWave?: number;
   status?: 'pending' | 'routing' | 'running' | 'completed' | 'failed';
   result?: string;
   actualModelId?: string;
@@ -65,6 +120,12 @@ export interface SubTask {
     total: number;
   };
   actualCost?: number;
+  mlClass?: ComplexityClass;
+  mlConfidence?: number;
+  privacySensitive?: boolean;
+  privacyCategories?: PrivacyCategory[];
+  fallbackUsed?: boolean;
+  errorMessage?: string;
 }
 
 export interface ComplexitySignal {
@@ -115,6 +176,23 @@ export interface RoutingAnalysis {
   estimatedCost: number;
   baselineFlagshipCost: number;
   projectedSavingsPercent: number;
+  mlPrediction?: ClassifierPrediction;
+  privacyGuard?: Omit<PrivacyGuardResult, 'redactedText'>;
+  costBreakdown?: {
+    modelCostUsd: number;
+    localComputeCostUsd: number;
+    cloudSpendUsd: number;
+    baselineCostUsd: number;
+    estimatedSavingsUsd: number;
+    isEstimated: boolean;
+    baselineModelId: string;
+  };
+  candidateModelsEvaluated?: Array<{
+    modelId: string;
+    tier: ModelTier;
+    eligible: boolean;
+    reason: string;
+  }>;
 }
 
 export interface ExecutionTrace {
@@ -141,6 +219,11 @@ export interface ExecutionTrace {
     latencyMs: number;
     tokens: { input: number; output: number };
     cost: number;
+    dependencies?: string[];
+    executionWave?: number;
+    privacyLocked?: boolean;
+    fallbackUsed?: boolean;
+    errorMessage?: string;
   }[];
   finalOutput: string;
   totalLatencyMs: number;
@@ -154,6 +237,16 @@ export interface ExecutionTrace {
   costReductionPercent: number;
   qualityRating?: number; // 1-5 or evaluation score
   userFeedback?: 'optimal' | 'underpowered' | 'overpowered';
+  privacyLocked?: boolean;
+  privacyCategories?: PrivacyCategory[];
+  promptRedacted?: boolean;
+  fallbackUsed?: boolean;
+  fallbackReason?: string;
+  actualProviderSpendUsd?: number;
+  localComputeCostUsd?: number;
+  tokenUsageSource?: 'provider_reported' | 'estimated';
+  executionSuccess?: boolean;
+  errorMessage?: string;
 }
 
 export interface BenchmarkItem {
@@ -230,11 +323,22 @@ export interface ModelComparisonStats {
     total: number;
   };
   cost: number;
+  usageSource?: 'provider_reported' | 'estimated';
+  costPerSuccessfulResponse?: number | null;
+  executionError?: string;
+  automatedChecks?: {
+    nonEmpty: boolean;
+    jsonValid?: boolean;
+    groundTruthMatch?: boolean;
+    groundTruthScore?: number;
+    formatCompliance: number;
+    passed: boolean;
+  };
   scores: {
-    correctness: number; // 0-100
-    reasoningDepth: number; // 0-100
-    formatPrecision: number; // 0-100
-    roiEfficiency: number; // 0-100
+    correctness: number; // derived strictly from automated ground-truth/heuristic checks (0-100)
+    reasoningDepth: number; // structural step/evidence density (0-100)
+    formatPrecision: number; // structural/JSON/list compliance (0-100)
+    roiEfficiency: number; // quality-per-dollar relative check (0-100)
   };
 }
 
@@ -245,10 +349,12 @@ export interface ABComparisonResult {
   groundTruth?: string;
   complexityScore: number;
   complexityCategory: TaskCategory;
+  evaluationType: 'automated_checks';
+  userVote?: 'modelA' | 'modelB' | 'tie';
   modelA: ModelComparisonStats;
   modelB: ModelComparisonStats;
   costDeltaUsd: number;
-  costSavingsPercent: number; // Model A vs Model B (e.g. 94% cheaper)
+  costSavingsPercent: number; // Model A vs Model B
   latencyDeltaMs: number;
   verdict: {
     winner: 'modelA' | 'modelB' | 'tie';
@@ -269,6 +375,13 @@ export interface RoutingPolicyConfig {
   enableFallbackCascade: boolean;
   customOllamaUrl: string;
   customRules: RoutingRule[];
+  localModelId?: string;
+  cloudLiteModelId?: string;
+  flagshipModelId?: string;
+  baselineModelId?: string;
+  trustedLocalEndpoint?: boolean;
+  mlConfidenceThreshold?: number;
+  localComputeCostPer1M?: number;
 }
 
 export interface SystemMetrics {
@@ -282,6 +395,18 @@ export interface SystemMetrics {
   averageQualityRetention: number;
   overriddenCount: number;
   ruleMatchedCount: number;
+  localRequests?: number;
+  cloudRequests?: number;
+  fallbackCount?: number;
+  privacyBlockedCount?: number;
+  avgClassificationConfidence?: number;
+  localComputeCostUsd?: number;
+  actualProviderSpendUsd?: number;
+  costPerRequestUsd?: number;
+  costPerSuccessfulTaskUsd?: number;
+  successfulTasksCount?: number;
+  modelUsageDistribution?: Record<string, number>;
+  mlClassDistribution?: Record<ComplexityClassLabel, number>;
   tierDistribution: {
     local: number;
     cloud_lite: number;

@@ -283,11 +283,28 @@ export function buildMetricsSummary(allTraces: ExecutionTrace[]): SystemMetrics 
     cloud_flagship: 0,
   };
 
+  const modelUsageDistribution: Record<string, number> = {};
+  const mlClassDistribution: Record<'Simple' | 'Moderate' | 'Complex' | 'Expert', number> = {
+    Simple: 0,
+    Moderate: 0,
+    Complex: 0,
+    Expert: 0,
+  };
+
   let totalLatency = 0;
   let totalComplexity = 0;
   let totalRetention = 0;
+  let totalConfidence = 0;
+  let confidenceCount = 0;
   let overriddenCount = 0;
   let ruleMatchedCount = 0;
+  let localRequests = 0;
+  let cloudRequests = 0;
+  let fallbackCount = 0;
+  let privacyBlockedCount = 0;
+  let localComputeCostUsd = 0;
+  let actualProviderSpendUsd = 0;
+  let successfulTasksCount = 0;
 
   allTraces.forEach((t) => {
     totalLatency += t.totalLatencyMs;
@@ -295,12 +312,36 @@ export function buildMetricsSummary(allTraces: ExecutionTrace[]): SystemMetrics 
     totalComplexity += complexity;
     if (t.isOverridden) overriddenCount++;
     if (t.matchedRuleId || t.routingAnalysis.matchedRuleId) ruleMatchedCount++;
+    if (t.fallbackUsed) fallbackCount++;
+    if (t.privacyLocked || t.routingAnalysis.privacyGuard?.blockedCloud) privacyBlockedCount++;
+    if (t.executionSuccess !== false) successfulTasksCount++;
+
+    if (typeof t.routingAnalysis.confidenceScore === 'number') {
+      totalConfidence += t.routingAnalysis.confidenceScore;
+      confidenceCount++;
+    }
+
+    const mlLabel = t.routingAnalysis.mlPrediction?.classLabel;
+    if (mlLabel && mlClassDistribution[mlLabel] !== undefined) {
+      mlClassDistribution[mlLabel]++;
+    }
 
     const activeSpec = SUPPORTED_MODELS.find((m) => m.id === t.selectedModelId);
     const tier = activeSpec?.tier || t.routingAnalysis.recommendedModelTier || 'cloud_standard';
     if (tierCounts[tier] !== undefined) {
       tierCounts[tier]++;
     }
+
+    if (tier === 'local' || activeSpec?.isLocal) {
+      localRequests++;
+      localComputeCostUsd += t.localComputeCostUsd ?? t.totalCost;
+    } else {
+      cloudRequests++;
+      actualProviderSpendUsd += t.actualProviderSpendUsd ?? t.totalCost;
+    }
+
+    const modelKey = t.selectedModelId || 'unknown';
+    modelUsageDistribution[modelKey] = (modelUsageDistribution[modelKey] || 0) + 1;
 
     const capability = activeSpec?.reasoningCapability ?? (t.selectedModelId === 'multi-part-routed' ? 96 : 85);
     const traceRetention =
@@ -309,6 +350,13 @@ export function buildMetricsSummary(allTraces: ExecutionTrace[]): SystemMetrics 
         : Math.max(55, 100 - (complexity - capability) * 0.8);
     totalRetention += traceRetention;
   });
+
+  const avgClassificationConfidence =
+    confidenceCount > 0 ? Number((totalConfidence / confidenceCount).toFixed(3)) : 0;
+  const costPerRequestUsd =
+    totalRequests > 0 ? Number((actualCost / totalRequests).toFixed(6)) : 0;
+  const costPerSuccessfulTaskUsd =
+    successfulTasksCount > 0 ? Number((actualCost / successfulTasksCount).toFixed(6)) : 0;
 
   return {
     totalRequests,
@@ -322,6 +370,18 @@ export function buildMetricsSummary(allTraces: ExecutionTrace[]): SystemMetrics 
       totalRequests > 0 ? Number((totalRetention / totalRequests).toFixed(1)) : 0,
     overriddenCount,
     ruleMatchedCount,
+    localRequests,
+    cloudRequests,
+    fallbackCount,
+    privacyBlockedCount,
+    avgClassificationConfidence,
+    localComputeCostUsd: Number(localComputeCostUsd.toFixed(6)),
+    actualProviderSpendUsd: Number(actualProviderSpendUsd.toFixed(6)),
+    costPerRequestUsd,
+    costPerSuccessfulTaskUsd,
+    successfulTasksCount,
+    modelUsageDistribution,
+    mlClassDistribution,
     tierDistribution: tierCounts,
     recentTraces: allTraces,
   };

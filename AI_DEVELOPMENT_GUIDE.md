@@ -14,6 +14,7 @@ Welcome to the NexusRoute AI Development Environment. This guide coordinates six
 | **Playwright CLI** | `microsoft/playwright-cli` | Automated browser navigation, screenshot capture, functional regression tests | Validating responsive viewports, modals, and user flows |
 | **img2threejs** | `img2threejs/img2threejs` | Procedural 3D geometry, Three.js materials, camera lighting | Developing landing page 3D hardware monoliths and interactive 3D scenes |
 | **Ponytail** | `DietrichGebert/ponytail` | YAGNI minimalism, native platform reuse, zero unnecessary abstraction | Code refactoring, utility consolidation, and performance optimization |
+| **PaperOrchestra** | `google-research/paper-orchestra` | Multi-agent research paper writing, systematic literature review, citation verification, LaTeX formatting | Literature reviews, research reports, manuscript drafting, and conference LaTeX formatting |
 
 ---
 
@@ -29,6 +30,8 @@ Welcome to the NexusRoute AI Development Environment. This guide coordinates six
   *Activate:* Ponytail (YAGNI / Native Platform First).
 - **Task: End-to-End Responsive Validation**  
   *Activate:* Playwright CLI viewport test matrix.
+- **Task: Research Paper Writing & Systematic Literature Review**  
+  *Activate:* PaperOrchestra (`.agents/skills/paper-orchestra/SKILL.md`).
 
 ---
 

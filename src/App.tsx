@@ -135,6 +135,69 @@ export default function App() {
     fetchSystemData(Boolean(currentUser));
   };
 
+  // Real-time SSE telemetry subscription (uses authFetch header so tokens never appear in URLs)
+  useEffect(() => {
+    if (!currentUser) return;
+    let active = true;
+    const controller = new AbortController();
+
+    const connectSse = async () => {
+      try {
+        const res = await authFetch('/api/telemetry/stream', {
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) return;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let currentEvent = 'message';
+
+        while (active) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() || '';
+
+          for (const frame of frames) {
+            let eventName = currentEvent;
+            const dataLines: string[] = [];
+            for (const line of frame.split('\n')) {
+              if (line.startsWith('event:')) {
+                eventName = line.slice(6).trim();
+              } else if (line.startsWith('data:')) {
+                dataLines.push(line.slice(5).trim());
+              }
+            }
+            if (dataLines.length === 0) continue;
+            const rawJson = dataLines.join('\n');
+            try {
+              const payload = JSON.parse(rawJson);
+              if (eventName === 'metrics_update' && payload && typeof payload.totalRequests === 'number') {
+                setMetrics(payload);
+              } else if (eventName === 'policy_updated' && payload && typeof payload.localThreshold === 'number') {
+                setPolicy(payload);
+              }
+            } catch {
+              // ignore heartbeat / partial JSON
+            }
+          }
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError' && active) {
+          // Silently fall back to periodic refresh / user triggers
+        }
+      }
+    };
+
+    connectSse();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [currentUser]);
+
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip surface-paper text-[#121417] dark:text-[#F3EFEA] flex flex-col selection:bg-[#E84D1C] selection:text-white font-sans antialiased transition-colors duration-200">
       <Preloader />

@@ -88,7 +88,11 @@ export const MultiPartDecomposer: React.FC<MultiPartDecomposerProps> = ({
       }
       const trace = await res.json();
       if (!res.ok) {
-        setExecError(trace.error || 'Failed to dispatch split pipeline.');
+        const msg =
+          trace.code === 'PRIVACY_LOCAL_REQUIRED_UNAVAILABLE'
+            ? `${trace.error} Start local Ollama or pull qwen2.5:3b to process sensitive subtasks with zero egress.`
+            : trace.error || 'Failed to dispatch split pipeline.';
+        setExecError(msg);
         return;
       }
       setExecutionResult(trace);
@@ -224,32 +228,55 @@ export const MultiPartDecomposer: React.FC<MultiPartDecomposerProps> = ({
           </div>
 
           <div className="space-y-2.5 pt-3 border-t editorial-hairline">
-            <div className="typo-label flex items-center gap-1.5">
-              <Cpu className="w-3.5 h-3.5 text-[#E84D1C]" />
-              <span>Decomposed Sub-Tasks ({subTasks.length})</span>
+            <div className="typo-label flex items-center justify-between gap-1.5">
+              <span className="flex items-center gap-1.5">
+                <Cpu className="w-3.5 h-3.5 text-[#E84D1C]" />
+                <span>Decomposed Sub-Tasks ({subTasks.length})</span>
+              </span>
+              {subTasks.length > 0 && (
+                <span className="text-[11px] font-mono normal-case text-[#585B60] dark:text-[#989690]">
+                  {Math.max(...subTasks.map((t) => t.executionWave || 1))} wave(s)
+                </span>
+              )}
             </div>
 
-            <div className="divide-y editorial-hairline border-t editorial-hairline">
-              {subTasks.map((task, idx) => (
-                <div key={task.id} className="py-2.5 space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-display font-bold text-[#121417] dark:text-[#F3EFEA]">
-                      0{idx + 1}. {task.title}
-                    </span>
-                    <span className="font-mono text-[11px] text-[#E84D1C] font-bold tabular-nums shrink-0">
-                      {task.recommendedModelId} · {formatUsd(task.estimatedCost)}
-                    </span>
+            {subTasks.length === 0 ? (
+              <div className="py-4 px-3 rounded-xl panel-well text-xs font-mono text-[#585B60] dark:text-[#989690]">
+                Single-part prompt — no decomposition required; executes directly via primary ML route.
+              </div>
+            ) : (
+              <div className="divide-y editorial-hairline border-t editorial-hairline">
+                {subTasks.map((task, idx) => (
+                  <div key={task.id} className="py-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-display font-bold text-[#121417] dark:text-[#F3EFEA]">
+                        0{idx + 1}. {task.title}
+                      </span>
+                      <span className="font-mono text-[11px] text-[#E84D1C] font-bold tabular-nums shrink-0">
+                        {task.recommendedModelId} · {formatUsd(task.estimatedCost)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#585B60] dark:text-[#989690] line-clamp-2 font-mono leading-snug">
+                      {task.prompt}
+                    </p>
+                    <div className="text-[11px] font-mono text-[#585B60] dark:text-[#989690] tabular-nums flex flex-wrap items-center gap-x-2">
+                      <span>Wave {task.executionWave || 1}</span>
+                      <span>·</span>
+                      <span>
+                        {task.dependencies?.length
+                          ? `Depends on ${task.dependencies.join(', ')}`
+                          : 'Parallel'}
+                      </span>
+                      <span>·</span>
+                      <span>Score {task.complexityScore}/100</span>
+                      {task.privacySensitive && (
+                        <span className="text-[#E84D1C] font-semibold">· Zero-Egress</span>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-xs text-[#585B60] dark:text-[#989690] line-clamp-2 font-mono leading-snug">
-                    {task.prompt}
-                  </p>
-                  <div className="text-[11px] font-mono text-[#585B60] dark:text-[#989690] tabular-nums">
-                    Score {task.complexityScore}/100 · {task.recommendedModelTier.replace('_', ' ')} ·{' '}
-                    {task.estimatedSavingsPercent}% saved
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -279,7 +306,9 @@ export const MultiPartDecomposer: React.FC<MultiPartDecomposerProps> = ({
               {/* Compact Visual Pipeline Header */}
               <div className="flex items-center justify-between gap-2 text-[11px] font-mono bg-white/[0.04] border border-white/10 rounded-xl px-3.5 py-2.5">
                 <span className="text-[#D6D2CC]">Composite Input</span>
-                <span className="text-[#FF5C28]">→ {subTasks.length} Parallel Nodes →</span>
+                <span className="text-[#FF5C28]">
+                  → {subTasks.length > 0 ? `${subTasks.length} DAG Nodes (${Math.max(...subTasks.map((t) => t.executionWave || 1))} wave)` : 'Direct Route'} →
+                </span>
                 <span className="text-white font-semibold">Synthesized Result</span>
               </div>
             </div>
@@ -290,27 +319,38 @@ export const MultiPartDecomposer: React.FC<MultiPartDecomposerProps> = ({
               </div>
             ) : (
               <div className="flex-1 flex flex-col justify-center space-y-3 py-4">
-                {subTasks.map((task, idx) => (
-                  <div
-                    key={task.id}
-                    className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/[0.04] border border-white/10 text-xs font-mono"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-white font-semibold truncate">
-                        Node 0{idx + 1}: {task.title}
+                {subTasks.length === 0 ? (
+                  <p className="text-xs text-[#989690] text-center py-4">
+                    Single-part prompt detected. Enter multi-step instructions or select a preset to run parallel DAG nodes.
+                  </p>
+                ) : (
+                  <>
+                    {subTasks.map((task, idx) => (
+                      <div
+                        key={task.id}
+                        className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/[0.04] border border-white/10 text-xs font-mono"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-white font-semibold truncate">
+                            Wave {task.executionWave || 1} · Node 0{idx + 1}: {task.title}
+                          </div>
+                          <div className="text-[11px] text-[#989690]">
+                            Complexity {task.complexityScore}/100 ·{' '}
+                            {task.dependencies?.length
+                              ? `After ${task.dependencies.join(', ')}`
+                              : 'Concurrent Wave'}
+                          </div>
+                        </div>
+                        <span className="text-[#FF5C28] font-bold shrink-0">
+                          {task.recommendedModelId}
+                        </span>
                       </div>
-                      <div className="text-[11px] text-[#989690]">
-                        Complexity {task.complexityScore}/100
-                      </div>
-                    </div>
-                    <span className="text-[#FF5C28] font-bold shrink-0">
-                      {task.recommendedModelId}
-                    </span>
-                  </div>
-                ))}
-                <p className="text-xs text-[#989690] text-center pt-2">
-                  Click Execute Split &amp; Merge above to run all {subTasks.length} model streams concurrently.
-                </p>
+                    ))}
+                    <p className="text-xs text-[#989690] text-center pt-2">
+                      Click Execute Split &amp; Merge above to dispatch independent waves concurrently.
+                    </p>
+                  </>
+                )}
               </div>
             )}
           </div>

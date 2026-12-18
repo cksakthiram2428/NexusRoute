@@ -31,7 +31,7 @@ const COMPLEXITY_SCORED_PROMPT_BANK = [
     prompt: `Extract all vendor emails, phone numbers, and net invoice totals from this string into a clean JSON structure: "Vendor: Apex Telemetry LLC. Billing: invoices@apextelemetry.com, support line: +1-800-555-0199. Subtotal: $1,420.00, VAT: $284.00, Net Due: $1,704.00 by 2026-11-15."`,
     groundTruth: `{"emails": ["invoices@apextelemetry.com"], "phone": "+1-800-555-0199", "netDue": 1704.00, "dueDate": "2026-11-15"}`,
     hypothesis:
-      'Local model ($0.00) achieves 100% extraction parity with Flagship ($1.25). Zero cloud egress necessary.',
+      'Local model (amortized compute ~$0.015/1M) achieves extraction parity with Flagship ($1.25/1M) with zero cloud egress.',
   },
   {
     tier: 'low',
@@ -43,7 +43,7 @@ const COMPLEXITY_SCORED_PROMPT_BANK = [
 2. Liam Chen, Security Lead, InfoSec
 3. Maya Patel, Data Scientist, AI Lab`,
     groundTruth: `[{"name": "Sarah Jenkins", "role": "Chief Architect", "department": "Infrastructure"}, {"name": "Liam Chen", "role": "Security Lead", "department": "InfoSec"}, {"name": "Maya Patel", "role": "Data Scientist", "department": "AI Lab"}]`,
-    hypothesis: 'Deterministic structural conversion. $0 local model completes in sub-100ms with 0% error.',
+    hypothesis: 'Deterministic structural conversion. Local open-weights model preserves zero cloud egress at minimal compute cost.',
   },
   {
     tier: 'medium',
@@ -97,7 +97,7 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
   const [expandedItem, setExpandedItem] = useState<string | null>(null);
 
   // A/B Arena state
-  const [modelAId, setModelAId] = useState<string>('local-llama-3.2-3b');
+  const [modelAId, setModelAId] = useState<string>('local-qwen-2.5-3b');
   const [modelBId, setModelBId] = useState<string>('gemini-3.1-pro-preview');
   const [selectedPresetIndex, setSelectedPresetIndex] = useState<number>(0);
   const [abPrompt, setAbPrompt] = useState<string>(COMPLEXITY_SCORED_PROMPT_BANK[0].prompt);
@@ -108,6 +108,7 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
   const [isRunningAB, setIsRunningAB] = useState<boolean>(false);
   const [abResult, setAbResult] = useState<ABComparisonResult | null>(null);
   const [userVote, setUserVote] = useState<'modelA' | 'modelB' | 'tie' | null>(null);
+  const [voteSavedNotice, setVoteSavedNotice] = useState<boolean>(false);
   const [copiedA, setCopiedA] = useState(false);
   const [copiedB, setCopiedB] = useState(false);
 
@@ -157,11 +158,29 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
       if (res.ok) {
         const data: ABComparisonResult = await res.json();
         setAbResult(data);
+        setVoteSavedNotice(false);
       }
     } catch (err) {
       console.error('A/B Compare failed:', err);
     } finally {
       setIsRunningAB(false);
+    }
+  };
+
+  const handleSubmitHumanVote = async (vote: 'modelA' | 'modelB' | 'tie') => {
+    setUserVote(vote);
+    if (!abResult?.id) return;
+    try {
+      const res = await fetch('/api/benchmark/ab-vote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ comparisonId: abResult.id, vote }),
+      });
+      if (res.ok) {
+        setVoteSavedNotice(true);
+      }
+    } catch {
+      // keep optimistic selection
     }
   };
 
@@ -432,7 +451,7 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
                 )}
 
                 <div className="text-[10px] text-[#585B60] dark:text-[#989690] flex justify-between pt-1.5 border-t editorial-hairline">
-                  <span>$0.00 (Local)</span>
+                  <span>{formatUsd(suiteSummary?.localTotalCost ?? 0)} (Local compute)</span>
                   <span>Suite Total Spend ($)</span>
                   <span>{formatUsd(suiteSummary?.flagshipTotalCost ?? 0)}</span>
                 </div>
@@ -522,8 +541,8 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
 
                             <div className="py-1 md:px-3 space-y-1">
                               <div className="flex justify-between text-[11px] font-mono">
-                                <span className="text-[#121417] dark:text-[#F3EFEA] font-bold">Local</span>
-                                <span className="text-[#585B60] dark:text-[#989690]">$0.0000</span>
+                                <span className="text-[#121417] dark:text-[#F3EFEA] font-bold">Local Compute</span>
+                                <span className="text-[#585B60] dark:text-[#989690]">{formatUsd(res.local.cost)}</span>
                               </div>
                               <div className="text-[11px] text-[#585B60] dark:text-[#989690] font-mono whitespace-pre-wrap leading-snug">
                                 {res.local.output}
@@ -559,11 +578,36 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left: Model Matchup & Prompt Input */}
             <div className="lg:col-span-5 surface-concrete rounded-2xl border editorial-hairline p-5 space-y-4">
-              <div>
-                <h3 className="typo-h2">Head-to-Head Matchup</h3>
-                <p className="text-xs text-[#585B60] dark:text-[#989690] mt-0.5">
-                  Compare any two models on latency, cost, and judge verification.
-                </p>
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h3 className="typo-h2">Head-to-Head Matchup</h3>
+                  <p className="text-xs text-[#585B60] dark:text-[#989690] mt-0.5">
+                    Compare models on automated checks, real latency, and cost per success.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px] font-mono">
+                  {[
+                    { label: 'Local vs Lite', a: 'local-qwen-2.5-3b', b: 'gemini-3.1-flash-lite' },
+                    { label: 'Lite vs Flagship', a: 'gemini-3.1-flash-lite', b: 'gemini-3.1-pro-preview' },
+                    { label: 'Local vs Flagship', a: 'local-qwen-2.5-3b', b: 'gemini-3.1-pro-preview' },
+                  ].map((pair) => (
+                    <button
+                      key={pair.label}
+                      type="button"
+                      onClick={() => {
+                        setModelAId(pair.a);
+                        setModelBId(pair.b);
+                      }}
+                      className={`px-2 py-1 rounded border text-[10px] cursor-pointer transition-colors ${
+                        modelAId === pair.a && modelBId === pair.b
+                          ? 'border-[#E84D1C] text-[#E84D1C] font-semibold'
+                          : 'editorial-hairline text-[#585B60] dark:text-[#989690] hover:text-[#121417] dark:hover:text-[#F3EFEA]'
+                      }`}
+                    >
+                      {pair.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="space-y-3 pt-2 border-t editorial-hairline">
@@ -583,7 +627,7 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
                   >
                     {SUPPORTED_MODELS.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.name} &middot; {m.tier === 'local' ? '$0.00 (Local)' : `$${m.inputCostPer1M}/1M`}
+                        {m.name} &middot; {m.tier === 'local' ? `$${m.inputCostPer1M}/1M local` : `$${m.inputCostPer1M}/1M`}
                       </option>
                     ))}
                   </select>
@@ -605,7 +649,7 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
                   >
                     {SUPPORTED_MODELS.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.name} &middot; {m.tier === 'local' ? '$0.00 (Local)' : `$${m.inputCostPer1M}/1M`}
+                        {m.name} &middot; {m.tier === 'local' ? `$${m.inputCostPer1M}/1M local` : `$${m.inputCostPer1M}/1M`}
                       </option>
                     ))}
                   </select>
@@ -695,7 +739,7 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-[#FF5C28]" />
                     <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#989690] font-bold">
-                      Judge Decision Verdict
+                      Automated Checks Verdict (Non-Fabricated)
                     </span>
                   </div>
 
@@ -718,10 +762,14 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
                     {abResult.verdict.routingRecommendation}
                   </span>
                   <div className="flex items-center gap-1.5">
+                    <span className="text-[#989690] mr-1">
+                      Human Evaluation{voteSavedNotice ? ' (Saved)' : ''}:
+                    </span>
                     {(['modelA', 'tie', 'modelB'] as const).map((vote) => (
                       <button
                         key={vote}
-                        onClick={() => setUserVote(vote)}
+                        type="button"
+                        onClick={() => handleSubmitHumanVote(vote)}
                         className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
                           userVote === vote
                             ? 'bg-[#E84D1C] text-white border-transparent font-bold'
@@ -748,10 +796,12 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
                             {label} &middot; {res.modelName}
                           </h4>
                           <span className={`text-[11px] font-mono font-semibold ${getTierTextColor(res.tier)}`}>
-                            {res.tier === 'local' ? 'Local Edge ($0.00)' : res.tier.replace('_', ' ')}
+                            {res.tier === 'local' ? 'Local Compute (Zero Egress)' : res.tier.replace('_', ' ')} ·{' '}
+                            {res.automatedChecks?.passed ? 'Checks Passed' : 'Checks Failed'}
                           </span>
                         </div>
                         <button
+                          type="button"
                           onClick={() => {
                             navigator.clipboard.writeText(res.output);
                             setCp(true);
@@ -763,6 +813,21 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
                           <span>{cp ? 'Copied' : 'Copy'}</span>
                         </button>
                       </div>
+
+                      {res.automatedChecks && (
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-mono text-[#585B60] dark:text-[#989690]">
+                          <span>Format: {res.automatedChecks.formatCompliance}%</span>
+                          {typeof res.automatedChecks.jsonValid === 'boolean' && (
+                            <span>JSON: {res.automatedChecks.jsonValid ? 'Valid' : 'Invalid'}</span>
+                          )}
+                          {typeof res.automatedChecks.groundTruthScore === 'number' && (
+                            <span>GT Match: {res.automatedChecks.groundTruthScore}%</span>
+                          )}
+                          <span>
+                            Cost/Success: {res.costPerSuccessfulResponse !== null && res.costPerSuccessfulResponse !== undefined ? formatUsd(res.costPerSuccessfulResponse) : 'N/A'}
+                          </span>
+                        </div>
+                      )}
 
                       <div className="font-mono text-xs text-[#121417] dark:text-[#F3EFEA] leading-relaxed whitespace-pre-wrap">
                         {res.output}
@@ -776,7 +841,9 @@ export const BenchmarkVisualizer: React.FC<BenchmarkVisualizerProps> = ({ onNavi
                       </div>
                       <div>
                         <div className="typo-label">Tokens</div>
-                        <div className="font-semibold text-[#121417] dark:text-[#F3EFEA]">{res.tokens.total}</div>
+                        <div className="font-semibold text-[#121417] dark:text-[#F3EFEA]">
+                          {res.tokens.total} ({res.usageSource === 'provider_reported' ? 'real' : 'est'})
+                        </div>
                       </div>
                       <div>
                         <div className="typo-label">Cost</div>

@@ -194,13 +194,13 @@ export const PolicyConfig: React.FC<PolicyConfigProps> = ({
                     key: 'max_savings' as const,
                     title: 'Cost-Optimized Routing',
                     metric: 'Local <= 55 / Lite <= 85',
-                    desc: 'Routes prompts up to score 55 to Local Edge ($0) and up to 85 to Cloud Lite.',
+                    desc: 'Routes prompts up to score 55 to Local Ollama (~$0.015/1M compute) and up to 85 to Cloud Lite.',
                   },
                   {
                     key: 'balanced' as const,
                     title: 'Balanced Tier Split',
                     metric: 'Local <= 35 / Lite <= 72',
-                    desc: 'Default cutoffs balancing local $0 dispatch with Lite and Pro escalation.',
+                    desc: 'Default cutoffs balancing local open-weights dispatch with Lite and Pro escalation.',
                   },
                   {
                     key: 'quality_first' as const,
@@ -290,7 +290,7 @@ export const PolicyConfig: React.FC<PolicyConfigProps> = ({
                     className="w-full accent-[#E84D1C] cursor-pointer"
                   />
                   <div className="text-[11px] text-[#585B60] dark:text-[#989690] font-mono">
-                    Scores &le; {localPolicy.localThreshold} route to Local Llama 3.2 3B ($0.00/1M).
+                    Scores &le; {localPolicy.localThreshold} route to {localPolicy.localModelId || 'local-qwen-2.5-3b'} (~${localPolicy.localComputeCostPer1M ?? 0.015}/1M compute).
                   </div>
                 </div>
 
@@ -376,15 +376,105 @@ export const PolicyConfig: React.FC<PolicyConfigProps> = ({
                     </div>
                   </label>
 
+                  <div className="pt-2.5 border-t editorial-hairline grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-mono font-bold text-[#121417] dark:text-[#F3EFEA] block">
+                        Preferred Tier-1 Local Model
+                      </label>
+                      <select
+                        value={localPolicy.localModelId || 'local-qwen-2.5-3b'}
+                        onChange={(e) =>
+                          setLocalPolicy({ ...localPolicy, localModelId: e.target.value })
+                        }
+                        className="w-full panel-input rounded-xl px-2.5 py-1.5 text-[11px] font-mono"
+                      >
+                        {models
+                          .filter((m) => m.isLocal)
+                          .map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-mono font-bold text-[#121417] dark:text-[#F3EFEA] block">
+                        Baseline Comparison Model
+                      </label>
+                      <select
+                        value={localPolicy.baselineModelId || 'gemini-3.1-pro-preview'}
+                        onChange={(e) =>
+                          setLocalPolicy({ ...localPolicy, baselineModelId: e.target.value })
+                        }
+                        className="w-full panel-input rounded-xl px-2.5 py-1.5 text-[11px] font-mono"
+                      >
+                        {models
+                          .filter((m) => !m.isLocal)
+                          .map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name} (${m.inputCostPer1M}/1M)
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="pt-2.5 border-t editorial-hairline space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-mono">
+                      <span className="font-bold text-[#121417] dark:text-[#F3EFEA]">
+                        ML Confidence Threshold ({Math.round((localPolicy.mlConfidenceThreshold ?? 0.55) * 100)}%)
+                      </span>
+                      <label className="flex items-center gap-1.5 cursor-pointer text-[#585B60] dark:text-[#989690]">
+                        <input
+                          type="checkbox"
+                          checked={localPolicy.enableFallbackCascade}
+                          onChange={(e) =>
+                            setLocalPolicy({
+                              ...localPolicy,
+                              enableFallbackCascade: e.target.checked,
+                            })
+                          }
+                          className="accent-[#E84D1C] cursor-pointer"
+                        />
+                        <span>Non-PII Fallback Cascade</span>
+                      </label>
+                    </div>
+                    <input
+                      type="range"
+                      min={30}
+                      max={90}
+                      value={Math.round((localPolicy.mlConfidenceThreshold ?? 0.55) * 100)}
+                      onChange={(e) =>
+                        setLocalPolicy({
+                          ...localPolicy,
+                          mlConfidenceThreshold: Number(e.target.value) / 100,
+                        })
+                      }
+                      className="w-full accent-[#E84D1C] cursor-pointer"
+                    />
+                  </div>
+
                   <div className="pt-2.5 border-t editorial-hairline space-y-1.5">
                     <div className="flex items-center justify-between text-[12px] font-mono">
                       <span className="font-bold text-[#121417] dark:text-[#F3EFEA] flex items-center gap-1.5">
                         <Server className="w-3.5 h-3.5 text-[#E84D1C]" />
                         Local Ollama Endpoint URL
                       </span>
-                      <span className="tag-transparent text-[11px] text-[#585B60] dark:text-[#989690] font-semibold">
-                        {ollamaUrlConfigured ? 'Custom URL' : 'Default'}
-                      </span>
+                      <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-[#585B60] dark:text-[#989690]">
+                        <input
+                          type="checkbox"
+                          checked={localPolicy.trustedLocalEndpoint !== false}
+                          onChange={(e) =>
+                            setLocalPolicy({
+                              ...localPolicy,
+                              trustedLocalEndpoint: e.target.checked,
+                            })
+                          }
+                          className="accent-[#E84D1C] cursor-pointer"
+                        />
+                        <span>{ollamaUrlConfigured ? 'Trusted Custom' : 'Trusted Local'}</span>
+                      </label>
                     </div>
                     <input
                       type="text"

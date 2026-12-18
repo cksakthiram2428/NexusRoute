@@ -36,3 +36,9 @@
 - **Purpose:** YAGNI engineering philosophy, minimal dependency footprint, native platform reuse, and code simplification.
 - **Selected Aspects:** Elimination of redundant abstractions, direct Tailwind/CSS token utilization, and lightweight helper functions.
 - **License:** MIT
+
+### 7. `google-research/paper-orchestra` (PaperOrchestra)
+- **Purpose:** Multi-agent framework for automated AI research paper writing, outline construction, grounded literature synthesis, plotting, content refinement, and conference LaTeX formatting.
+- **Selected Aspects:** 5-agent workflow (`OutlineAgent`, `HybridLiteratureAgent`, `PlottingAgent`, `SectionWritingAgent`, `ContentRefinementAgent` + `FormatAgent`), strict data/citation verification, cutoff-date discipline, and autorater rubrics adapted as a workspace agent skill (`.agents/skills/paper-orchestra/`).
+- **License:** Apache 2.0
+

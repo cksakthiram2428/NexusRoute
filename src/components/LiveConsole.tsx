@@ -23,7 +23,8 @@ import {
   RoutingAnalysis,
   RoutingPolicyConfig,
 } from '../types/router';
-import { anonymizePiiText, detectPiiPatterns } from '../lib/pii';
+import { evaluatePrivacyGuard } from '../lib/pii';
+import { formatUsd } from '../lib/pricing';
 import { ActiveTab } from './Header';
 import { LayeredRevealCurtain } from './LayeredRevealCurtain';
 import { UserSession } from './LoginPage';
@@ -149,7 +150,10 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
   const [isProbingHealth, setIsProbingHealth] = useState(false);
   const [lastProbeTime, setLastProbeTime] = useState<string>('');
 
-  const piiReport = useMemo(() => detectPiiPatterns(prompt), [prompt]);
+  const privacyGuard = useMemo(
+    () => evaluatePrivacyGuard(prompt, { privacyStrictLocal: policy.privacyStrictLocal }),
+    [prompt, policy.privacyStrictLocal]
+  );
 
   const probeFleetHealth = useCallback(async () => {
     setIsProbingHealth(true);
@@ -250,7 +254,11 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
 
       const data = await res.json();
       if (!res.ok) {
-        setExecError(data.error || 'Failed to execute routed query.');
+        const msg =
+          data.code === 'PRIVACY_LOCAL_REQUIRED_UNAVAILABLE'
+            ? `${data.error} Run local Ollama (e.g. ollama pull qwen2.5:3b) to process sensitive data with zero cloud egress.`
+            : data.error || 'Failed to execute routed query.';
+        setExecError(msg);
         return;
       }
 
@@ -316,8 +324,15 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
               ]}
             />
             <span className="hidden xl:inline text-xs font-mono text-[#585B60] dark:text-[#989690] tabular-nums">
-              Active target: <strong className="text-[#121417] dark:text-[#F3EFEA]">{activeModelSpec?.name || activeModelId}</strong> ·{' '}
-              {activeHealth?.latencyMs ?? activeModelSpec?.latencyAvgMs ?? 0}ms
+              Target: <strong className="text-[#121417] dark:text-[#F3EFEA]">{activeModelSpec?.name || activeModelId}</strong> ·{' '}
+              {activeHealth?.latencyMs ?? activeModelSpec?.latencyAvgMs ?? 0}ms ·{' '}
+              {(() => {
+                const localProbe = healthStatuses.find((h) => h.isLocal);
+                if (!localProbe) return 'Ollama probing...';
+                return localProbe.status === 'online'
+                  ? `Ollama Online (${localProbe.detectedModels?.length || 1} local)`
+                  : 'Ollama Offline (Standby)';
+              })()}
             </span>
           </div>
 
@@ -385,7 +400,7 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
                     <option value="">Auto-Route (Cost Optimizer)</option>
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.name} ({m.tier === 'local' ? '$0.00' : `$${m.inputCostPer1M}/1M`})
+                        {m.name} ({m.tier === 'local' ? `$${m.inputCostPer1M}/1M compute` : `$${m.inputCostPer1M}/1M`})
                       </option>
                     ))}
                   </select>
@@ -435,21 +450,27 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
                 className="w-full panel-input rounded-xl p-3.5 text-[13px] font-mono placeholder-[#585B60] dark:placeholder-[#989690] focus:outline-none focus:ring-2 focus:ring-[#E84D1C] leading-relaxed resize-y break-words"
               />
 
-              {piiReport.hasPii && (
+              {privacyGuard.sensitive && (
                 <div className="py-2 px-3 rounded-xl bg-[#E84D1C]/10 border border-[#E84D1C]/25 flex items-center justify-between gap-2 flex-wrap text-xs">
                   <div className="flex items-center gap-1.5 text-[#121417] dark:text-[#F3EFEA] font-mono">
                     <ShieldCheck className="w-3.5 h-3.5 text-[#E84D1C] shrink-0" />
                     <span>
-                      PII Detected: {piiReport.counts.ssn} SSN · {piiReport.counts.email} Email · {piiReport.counts.phone} Phone
+                      Zero-Egress Guard ({privacyGuard.riskLevel.toUpperCase()}):{' '}
+                      {privacyGuard.categories.length > 0
+                        ? privacyGuard.categories.map((c) => c.replace(/_/g, ' ')).join(' · ')
+                        : 'Strict local lock'}{' '}
+                      — Cloud tiers blocked
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setPrompt(anonymizePiiText(prompt).sanitizedText)}
-                    className="tag-transparent text-[#E84D1C] font-mono font-semibold underline underline-offset-4 cursor-pointer shrink-0"
-                  >
-                    Scrub PII
-                  </button>
+                  {privacyGuard.redactedText !== prompt && (
+                    <button
+                      type="button"
+                      onClick={() => setPrompt(privacyGuard.redactedText)}
+                      className="tag-transparent text-[#E84D1C] font-mono font-semibold underline underline-offset-4 cursor-pointer shrink-0"
+                    >
+                      Scrub Patterns
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -514,7 +535,12 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="typo-label flex items-center gap-1.5">
                     <Compass className="w-3.5 h-3.5 text-[#E84D1C]" />
-                    <span>Classifier Complexity Score</span>
+                    <span>ML Complexity Classifier</span>
+                    {analysis.mlPrediction && (
+                      <span className="text-[11px] font-mono normal-case text-[#121417] dark:text-[#F3EFEA]">
+                        · Class {analysis.mlPrediction.predictedClass}: {analysis.mlPrediction.classLabel} ({Math.round(analysis.mlPrediction.confidence * 100)}% · {analysis.mlPrediction.modelSource === 'onnx_mlp' ? 'ONNX' : 'Calibrated'})
+                      </span>
+                    )}
                   </div>
                   <div className="font-display text-xl font-bold text-[#E84D1C] tabular-nums">
                     {analysis.overallComplexity}
@@ -605,6 +631,9 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
                     <div className="font-mono text-xs font-bold text-white truncate mt-0.5">
                       {currentTrace.selectedModelId}
                     </div>
+                    {currentTrace.fallbackUsed && (
+                      <div className="text-[10px] font-mono text-[#FF5C28]">Fallback active</div>
+                    )}
                   </div>
                   <div>
                     <div className="text-[11px] font-mono uppercase tracking-wider text-[#989690]">Latency</div>
@@ -617,11 +646,14 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
                     <div className="font-display text-lg font-bold text-white tabular-nums mt-0.5">
                       {currentTrace.totalTokens.total}
                     </div>
+                    <div className="text-[10px] font-mono text-[#989690]">
+                      {currentTrace.tokenUsageSource === 'provider_reported' ? 'provider reported' : 'estimated'}
+                    </div>
                   </div>
                   <div>
-                    <div className="text-[11px] font-mono uppercase tracking-wider text-[#989690]">Cost Saved</div>
+                    <div className="text-[11px] font-mono uppercase tracking-wider text-[#989690]">Cost &amp; Saved</div>
                     <div className="font-display text-lg font-bold text-[#FF5C28] tabular-nums mt-0.5">
-                      {currentTrace.costReductionPercent}%
+                      {formatUsd(currentTrace.totalCost)} ({currentTrace.costReductionPercent}%)
                     </div>
                   </div>
                 </div>
@@ -700,7 +732,7 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
                         {m.name}
                       </span>
                       <span className="text-[11px] font-mono text-[#585B60] dark:text-[#989690] uppercase">
-                        {m.provider} · {m.isLocal ? '$0.00 Edge' : `$${m.inputCostPer1M}/1M in`}
+                        {m.provider} · {m.isLocal ? `$${m.inputCostPer1M}/1M local` : `$${m.inputCostPer1M}/1M in`}
                       </span>
                     </div>
                     <span
@@ -712,9 +744,14 @@ export const LiveConsole: React.FC<LiveConsoleProps> = ({
                           : 'text-[#6B6E73]'
                       }`}
                     >
-                      {isTarget ? (overrideModelId === m.id ? 'Override' : 'Target') : health?.status ?? 'ready'}
+                      {isTarget ? (overrideModelId === m.id ? 'Override' : 'Target') : health?.status ?? 'offline'}
                     </span>
                   </div>
+                  {health?.errorMessage && (
+                    <div className="text-[10px] font-mono text-[#585B60] dark:text-[#989690] truncate">
+                      {health.errorMessage}
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between gap-3 pt-2 border-t editorial-hairline">
                     <div>

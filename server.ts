@@ -31,6 +31,7 @@ import {
 import { registerStudioRoutes } from './src/server/studioRoutes';
 import {
   preprocessForCloudInference,
+  redactSensitiveForPersistence,
   rehydratePiiText,
 } from './src/lib/pii';
 import { optionalAuth, requireAuth, type AuthRequest } from './src/middleware/auth.ts';
@@ -50,6 +51,32 @@ import {
   ensureUserSampleDocuments,
   seedInitialTracesForUser,
 } from './src/server/workspaceSync.ts';
+import {
+  getClassifierEvaluationReport,
+  getOnnxSession,
+  predictComplexityWithOnnx,
+} from './src/server/mlClassifier.ts';
+import {
+  executeModelWithReliability,
+  getFleetHealthStatus,
+  ProviderExecutionError,
+  resolveActiveGeminiModel,
+} from './src/server/providers.ts';
+import { executeDecomposedPlan } from './src/server/decomposer.ts';
+import { evaluateAbComparison } from './src/server/abEvaluator.ts';
+import {
+  AbCompareSchema,
+  AbVoteSchema,
+  AnalyzeRouteSchema,
+  applySecurityHeaders,
+  CreateRuleSchema,
+  createRateLimiter,
+  ExecuteRouteSchema,
+  RoutingPolicySchema,
+  sanitizeForLog,
+  TraceFeedbackSchema,
+} from './src/server/security.ts';
+import { telemetryBroker } from './src/server/telemetryStream.ts';
 
 dotenv.config();
 
@@ -57,13 +84,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.use(applySecurityHeaders);
 app.use(express.json({ limit: '10mb' }));
+app.use('/api', createRateLimiter());
 
 const PORT = 3000;
 
 // Initialize Gemini Client
 const apiKey = process.env.GEMINI_API_KEY || '';
-const ai = apiKey
+const ai = apiKey && apiKey !== 'MY_GEMINI_API_KEY'
   ? new GoogleGenAI({
       apiKey,
       httpOptions: {
@@ -74,7 +103,11 @@ const ai = apiKey
     })
   : null;
 
+// Pre-warm ONNX ML complexity classifier session in background
+getOnnxSession().catch(() => {});
+
 const currentPolicy: RoutingPolicyConfig = DEFAULT_ROUTING_POLICY;
+const abVotesStore = new Map<string, 'modelA' | 'modelB' | 'tie'>();
 
 function isSafeOllamaEndpoint(rawUrl: string): boolean {
   try {
@@ -102,7 +135,7 @@ async function executeLocalModel(
   if (customOllamaUrl && isSafeOllamaEndpoint(customOllamaUrl)) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 1200);
+      const timeoutId = setTimeout(() => controller.abort(), 60_000);
       const cleanBase = customOllamaUrl.replace(/\/+$/, '');
       const res = await fetch(`${cleanBase}/api/generate`, {
         method: 'POST',
@@ -255,62 +288,39 @@ async function executeCloudModel(
   const inputTokens = estimateTokenCount(safePrompt);
 
   if (!ai) {
-    // Fallback simulated response if no API key in sandbox
-    await new Promise((r) => setTimeout(r, 450));
-    const fallbackText = `[Cloud Engine Response (${modelId})]\n\nAnalysis & Resolution:\nBased on the request:\n${safePrompt}\n\nKey Insights:\n1. Multi-factor synthesis complete.\n2. Verification of operational logic and precision constraints.\n3. Output generated with optimal token footprint.`;
-    const finalFallback = scrubbedPrompt.wasRedacted
-      ? rehydratePiiText(fallbackText, scrubbedPrompt.tokenMap)
-      : fallbackText;
-    const outTokens = estimateTokenCount(finalFallback);
-    return {
-      text: finalFallback,
-      latencyMs: Date.now() - startTime,
-      tokens: { input: inputTokens, output: outTokens },
-    };
+    throw new ProviderExecutionError(
+      'PROVIDER_UNAVAILABLE',
+      'Cloud provider is not configured: GEMINI_API_KEY is missing.',
+      503
+    );
   }
 
-  try {
-    let targetGeminiModel = 'gemini-4-hydrogen';
-    if (modelId === 'gemini-3.1-pro-preview') {
-      targetGeminiModel = 'gemini-3.1-pro-preview';
-    } else if (modelId === 'gemini-3.1-flash-lite') {
-      targetGeminiModel = 'gemini-3.1-flash-lite';
-    }
-
-    const response = await ai.models.generateContent({
-      model: targetGeminiModel,
-      contents: safePrompt,
-      config: scrubbedSystem
-        ? {
-            systemInstruction: scrubbedSystem,
-          }
-        : undefined,
-    });
-
-    const rawCloudText = response.text || '';
-    const text = scrubbedPrompt.wasRedacted
-      ? rehydratePiiText(rawCloudText, scrubbedPrompt.tokenMap)
-      : rawCloudText;
-    const outputTokens = estimateTokenCount(text);
-
-    return {
-      text,
-      latencyMs: Date.now() - startTime,
-      tokens: { input: inputTokens, output: outputTokens },
-    };
-  } catch (err: any) {
-    // Fallback gracefully if rate limit or auth error
-    console.error('Gemini call error, using smart fallback:', err?.message);
-    const fallbackText = `[Cloud Model ${modelId} Output]\nProcessed task response:\n\n${safePrompt.length > 100 ? safePrompt.slice(0, 100) + '...' : safePrompt}\n\nResult: Successfully processed through cloud reasoning pipeline.`;
-    const finalFallback = scrubbedPrompt.wasRedacted
-      ? rehydratePiiText(fallbackText, scrubbedPrompt.tokenMap)
-      : fallbackText;
-    return {
-      text: finalFallback,
-      latencyMs: Date.now() - startTime,
-      tokens: { input: inputTokens, output: estimateTokenCount(finalFallback) },
-    };
+  const resolved = resolveActiveGeminiModel(modelId);
+  const config: Record<string, unknown> = {};
+  if (scrubbedSystem) {
+    config.systemInstruction = scrubbedSystem;
   }
+  if (resolved.thinkingLevel) {
+    config.thinkingConfig = { thinkingLevel: resolved.thinkingLevel };
+  }
+
+  const response = await ai.models.generateContent({
+    model: resolved.model,
+    contents: safePrompt,
+    ...(Object.keys(config).length > 0 ? { config } : {}),
+  });
+
+  const rawCloudText = response.text || '';
+  const text = scrubbedPrompt.wasRedacted
+    ? rehydratePiiText(rawCloudText, scrubbedPrompt.tokenMap)
+    : rawCloudText;
+  const outputTokens = estimateTokenCount(text);
+
+  return {
+    text,
+    latencyMs: Date.now() - startTime,
+    tokens: { input: inputTokens, output: outputTokens },
+  };
 }
 
 // API Routes
@@ -326,49 +336,62 @@ app.get('/api/models', (_req, res) => {
   });
 });
 
-// 1b. Live Model Fleet Health & Latency Probe (Online/Offline/Latency Indicator)
-app.get('/api/models/health', async (_req, res) => {
+// 1b. Live Model Fleet Health & Latency Probe (Real Ollama + Cloud Credentials + Circuit State)
+app.get('/api/models/health', optionalAuth, async (req: AuthRequest, res) => {
   try {
-    const healthStatuses = SUPPORTED_MODELS.map((m) => {
-      // Realistic live latency variance around nominal tier performance
-      let baseLatency = m.latencyAvgMs;
-      if (m.tier === 'local') {
-        baseLatency = Math.floor(12 + Math.random() * 8); // 12-20ms ultra-low edge latency
-      } else if (m.tier === 'cloud_lite') {
-        baseLatency = Math.floor(95 + Math.random() * 35); // 95-130ms
-      } else if (m.tier === 'cloud_standard') {
-        baseLatency = Math.floor(180 + Math.random() * 45); // 180-225ms
-      } else {
-        baseLatency = Math.floor(320 + Math.random() * 80); // 320-400ms
-      }
-
-      const throughput = m.tier === 'local' ? 120 : m.tier === 'cloud_lite' ? 240 : m.tier === 'cloud_standard' ? 160 : 95;
-
-      return {
-        modelId: m.id,
-        name: m.name,
-        provider: m.provider,
-        tier: m.tier,
-        status: 'online',
-        latencyMs: baseLatency,
-        throughputTokensPerSec: throughput,
-        uptimePercent: m.tier === 'local' ? 100.0 : 99.98,
-        lastChecked: new Date().toISOString(),
-        egressMode: m.tier === 'local' ? 'Local Edge ($0)' : 'TLS 1.3 Cloud',
-        isLocal: m.isLocal,
-      };
+    let activePolicy = DEFAULT_ROUTING_POLICY;
+    if (req.user) {
+      const dbUser = await getOrCreateUser(req.user.uid, req.user.email, req.user.name);
+      activePolicy = await getUserPolicyFromPg(dbUser.id);
+    }
+    const health = await getFleetHealthStatus({
+      ollamaUrl: activePolicy.customOllamaUrl || process.env.LOCAL_OLLAMA_URL || 'http://localhost:11434',
+      trustedLocalEndpoint: activePolicy.trustedLocalEndpoint,
+      ai,
     });
-
     res.json({
       timestamp: new Date().toISOString(),
-      fleetHealth: 'optimal',
-      activeCount: healthStatuses.length,
-      totalCount: healthStatuses.length,
-      statuses: healthStatuses,
+      ...health,
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to probe model health' });
   }
+});
+
+// 1c. ML Classifier Status & Held-Out Evaluation Report
+app.get('/api/classifier/status', (_req, res) => {
+  res.json(getClassifierEvaluationReport());
+});
+
+// 1d. Real-Time SSE Telemetry Stream
+app.get('/api/telemetry/stream', optionalAuth, async (req: AuthRequest, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  let scopeKey = 'public';
+  if (req.user) {
+    const dbUser = await getOrCreateUser(req.user.uid, req.user.email, req.user.name);
+    scopeKey = `user:${dbUser.id}`;
+  }
+
+  const clientId = `sse-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  telemetryBroker.addClient(clientId, scopeKey, res);
+  res.write(`event: connected\ndata: ${JSON.stringify({ clientId, timestamp: new Date().toISOString() })}\n\n`);
+
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(`: heartbeat\n\n`);
+    } catch {
+      clearInterval(heartbeat);
+    }
+  }, 20_000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    telemetryBroker.removeClient(clientId);
+  });
 });
 
 // Authenticated Session Bootstrap & Profile Sync (Cloud SQL PostgreSQL)
@@ -423,13 +446,14 @@ app.patch('/api/auth/me', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
-// 2. Analyze Prompt & Routing Preview (Public demo + authenticated user policy)
+// 2. Analyze Prompt & ML Routing Preview (Public demo + authenticated user policy)
 app.post('/api/route/analyze', optionalAuth, async (req: AuthRequest, res) => {
   try {
-    const { prompt, policyOverride } = req.body;
-    if (!prompt || typeof prompt !== 'string') {
-      return res.status(400).json({ error: 'Valid prompt string is required.' });
+    const parsed = AnalyzeRouteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Valid prompt is required.' });
     }
+    const { prompt, policyOverride } = parsed.data;
 
     let basePolicy = DEFAULT_ROUTING_POLICY;
     if (req.user) {
@@ -437,126 +461,157 @@ app.post('/api/route/analyze', optionalAuth, async (req: AuthRequest, res) => {
       basePolicy = await getUserPolicyFromPg(dbUser.id);
     }
 
-    const activePolicy = policyOverride ? { ...basePolicy, ...policyOverride } : basePolicy;
-    const analysis = analyzeComplexity(prompt, activePolicy);
+    const activePolicy = policyOverride ? { ...basePolicy, ...(policyOverride as Partial<RoutingPolicyConfig>) } : basePolicy;
+    const mlPrediction = await predictComplexityWithOnnx(prompt, {
+      localThreshold: activePolicy.localThreshold,
+      cloudLiteThreshold: activePolicy.cloudLiteThreshold,
+    });
+    const analysis = analyzeComplexity(prompt, activePolicy, mlPrediction);
 
     res.json(analysis);
   } catch (error: any) {
+    console.error('Analyze route error:', sanitizeForLog(error?.message || 'unknown'));
     res.status(500).json({ error: error.message || 'Analysis failed' });
   }
 });
 
-// 3. Execute Routed Request (Protected, persisted per user in Cloud SQL PostgreSQL)
+// 3. Execute Routed Request (Protected, ONNX ML + Privacy Guard + DAG Concurrent Execution + Reliability)
 app.post('/api/route/execute', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
-    const userPolicy = await getUserPolicyFromPg(dbUser.id);
-    const { prompt, manualOverrideModelId, overrideReason, adminName, requestSource, policyOverride } = req.body;
-    if (!prompt || typeof prompt !== 'string') {
-      return res.status(400).json({ error: 'Valid prompt string is required.' });
+    const parsed = ExecuteRouteSchema.safeParse({
+      prompt: req.body?.prompt,
+      requestSource: req.body?.requestSource,
+      overrideModelId: req.body?.manualOverrideModelId || req.body?.overrideModelId,
+      overrideReason: req.body?.overrideReason,
+      policyOverride: req.body?.policyOverride,
+    });
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid execute payload.' });
     }
 
-    const activePolicy = policyOverride ? { ...userPolicy, ...policyOverride } : userPolicy;
-    const analysis = analyzeComplexity(prompt, activePolicy);
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const userPolicy = await getUserPolicyFromPg(dbUser.id);
+    const { prompt, overrideModelId: manualOverrideModelId, overrideReason, requestSource, policyOverride } = parsed.data;
+    const adminName = typeof req.body?.adminName === 'string' ? req.body.adminName : undefined;
+
+    const activePolicy = policyOverride ? { ...userPolicy, ...(policyOverride as Partial<RoutingPolicyConfig>) } : userPolicy;
+    const mlPrediction = await predictComplexityWithOnnx(prompt, {
+      localThreshold: activePolicy.localThreshold,
+      cloudLiteThreshold: activePolicy.cloudLiteThreshold,
+    });
+    const analysis = analyzeComplexity(prompt, activePolicy, mlPrediction);
 
     if (analysis.matchedRuleId) {
       await incrementUserRuleHitInPg(dbUser.id, analysis.matchedRuleId);
     }
 
-    const isOverridden = Boolean(manualOverrideModelId && manualOverrideModelId !== analysis.recommendedModelId);
-    const targetModelId = manualOverrideModelId || analysis.recommendedModelId;
-    const startTime = Date.now();
+    const isPrivacyLocked = Boolean(analysis.privacyGuard?.blockedCloud);
+    const isOverridden = Boolean(
+      manualOverrideModelId &&
+        manualOverrideModelId !== analysis.recommendedModelId &&
+        !(isPrivacyLocked && !SUPPORTED_MODELS.find((m) => m.id === manualOverrideModelId)?.isLocal)
+    );
+    const targetModelId = isOverridden ? manualOverrideModelId! : analysis.recommendedModelId;
+    const baselineId = activePolicy.baselineModelId || FLAGSHIP_MODEL_ID;
+    const redactedPromptInfo = redactSensitiveForPersistence(prompt);
+    const persistedPrompt = isPrivacyLocked || redactedPromptInfo.wasRedacted
+      ? redactedPromptInfo.sanitized
+      : prompt;
 
     if (analysis.isMultiPart && analysis.subTasks.length > 1 && !isOverridden) {
-      const subTaskResults = [];
-      let combinedSubtaskText = '';
+      const dagOut = await executeDecomposedPlan({
+        subTasks: analysis.subTasks,
+        policy: activePolicy,
+        ai,
+      });
 
-      for (let i = 0; i < analysis.subTasks.length; i++) {
-        const sub = analysis.subTasks[i];
-        const subRes =
-          sub.recommendedModelTier === 'local'
-            ? await executeLocalModel(sub.prompt, sub.recommendedModelId, activePolicy.customOllamaUrl)
-            : await executeCloudModel(sub.prompt, sub.recommendedModelId);
-
-        const cost = calculateCost(sub.recommendedModelId, subRes.tokens.input, subRes.tokens.output);
-
-        subTaskResults.push({
-          subTaskId: sub.id,
-          title: sub.title,
-          modelId: sub.recommendedModelId,
-          output: subRes.text,
-          latencyMs: subRes.latencyMs,
-          tokens: subRes.tokens,
-          cost,
-        });
-
-        combinedSubtaskText += `\n### ${sub.title} [Handled by ${sub.recommendedModelId}]\n${subRes.text}\n`;
-      }
-
-      const finalMergedOutput = `## Integrated Multi-Model Response\n${combinedSubtaskText.trim()}`;
-      const totalInputTokens = subTaskResults.reduce((acc, r) => acc + r.tokens.input, 0);
-      const totalOutputTokens = subTaskResults.reduce((acc, r) => acc + r.tokens.output, 0);
-      const totalCost = subTaskResults.reduce((acc, r) => acc + r.cost, 0);
-      const baselineCost = calculateCost(FLAGSHIP_MODEL_ID, totalInputTokens, totalOutputTokens);
+      const baselineCost = calculateCost(baselineId, dagOut.totalInputTokens, dagOut.totalOutputTokens);
       const savingsPercent =
-        baselineCost > 0 ? Number((((baselineCost - totalCost) / baselineCost) * 100).toFixed(1)) : 0;
+        baselineCost > 0 ? Number((((baselineCost - dagOut.totalCost) / baselineCost) * 100).toFixed(1)) : 0;
+
+      const scrubbedSubResults = dagOut.subTaskResults.map((sr) => ({
+        subTaskId: sr.subTaskId,
+        title: sr.title,
+        modelId: sr.modelId,
+        output: isPrivacyLocked ? redactSensitiveForPersistence(sr.output).sanitized : sr.output,
+        latencyMs: sr.latencyMs,
+        tokens: sr.tokens,
+        cost: sr.cost,
+        dependencies: sr.dependencies,
+        executionWave: sr.executionWave,
+        privacyLocked: sr.privacyLocked,
+        fallbackUsed: sr.fallbackUsed,
+      }));
 
       const trace: ExecutionTrace = {
         id: `trace-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         timestamp: new Date().toISOString(),
         requestSource: requestSource || 'Router Gateway',
-        prompt,
+        prompt: persistedPrompt,
         routingAnalysis: analysis,
         selectedModelId: 'multi-part-routed',
         isOverridden: false,
         matchedRuleId: analysis.matchedRuleId,
         matchedRuleName: analysis.matchedRuleName,
-        subTaskResults,
-        finalOutput: finalMergedOutput,
-        totalLatencyMs: Date.now() - startTime,
+        subTaskResults: scrubbedSubResults,
+        finalOutput: dagOut.mergedOutput,
+        totalLatencyMs: dagOut.totalLatencyMs,
         totalTokens: {
-          input: totalInputTokens,
-          output: totalOutputTokens,
-          total: totalInputTokens + totalOutputTokens,
+          input: dagOut.totalInputTokens,
+          output: dagOut.totalOutputTokens,
+          total: dagOut.totalInputTokens + dagOut.totalOutputTokens,
         },
-        totalCost,
+        totalCost: dagOut.totalCost,
         baselineCost,
         costReductionPercent: Math.max(0, savingsPercent),
+        privacyLocked: isPrivacyLocked || dagOut.privacyLocked,
+        privacyCategories: analysis.privacyGuard?.categories,
+        promptRedacted: persistedPrompt !== prompt,
+        fallbackUsed: dagOut.fallbackUsed,
+        actualProviderSpendUsd: dagOut.cloudSpendUsd,
+        localComputeCostUsd: dagOut.localComputeCostUsd,
+        tokenUsageSource: dagOut.tokenUsageSource,
+        executionSuccess: true,
       };
 
       upsertTraceInDb(trace);
       await upsertUserTracePg(dbUser.id, trace);
+      const updatedTraces = await listUserTracesPg(dbUser.id, 250);
+      telemetryBroker.broadcast(`user:${dbUser.id}`, 'metrics_update', buildMetricsSummary(updatedTraces));
       return res.json(trace);
     }
 
-    const modelSpec = SUPPORTED_MODELS.find((m) => m.id === targetModelId) || SUPPORTED_MODELS[0];
-    const executionResult =
-      modelSpec.tier === 'local'
-        ? await executeLocalModel(prompt, targetModelId, activePolicy.customOllamaUrl)
-        : await executeCloudModel(prompt, targetModelId);
+    const executionResult = await executeModelWithReliability({
+      prompt,
+      modelId: targetModelId,
+      policy: activePolicy,
+      ai,
+    });
 
-    const actualCost = calculateCost(targetModelId, executionResult.tokens.input, executionResult.tokens.output);
     const originalProjectedCost = calculateCost(
       analysis.recommendedModelId,
       executionResult.tokens.input,
-      executionResult.tokens.output
+      executionResult.tokens.output,
+      activePolicy.localComputeCostPer1M
     );
     const baselineCost = calculateCost(
-      FLAGSHIP_MODEL_ID,
+      baselineId,
       executionResult.tokens.input,
       executionResult.tokens.output
     );
     const costReductionPercent =
-      baselineCost > 0 ? Number((((baselineCost - actualCost) / baselineCost) * 100).toFixed(1)) : 0;
+      baselineCost > 0
+        ? Number((((baselineCost - executionResult.cost) / baselineCost) * 100).toFixed(1))
+        : 0;
 
     const actorName = adminName || dbUser.displayName || dbUser.email;
     const trace: ExecutionTrace = {
       id: `trace-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       timestamp: new Date().toISOString(),
       requestSource: requestSource || 'Router Gateway',
-      prompt,
+      prompt: persistedPrompt,
       routingAnalysis: analysis,
-      selectedModelId: targetModelId,
+      selectedModelId: executionResult.modelId,
       isOverridden,
       originalModelId: isOverridden ? analysis.recommendedModelId : undefined,
       originalCost: isOverridden ? originalProjectedCost : undefined,
@@ -570,22 +625,35 @@ app.post('/api/route/execute', requireAuth, async (req: AuthRequest, res) => {
       matchedRuleName: analysis.matchedRuleName,
       finalOutput: executionResult.text,
       totalLatencyMs: executionResult.latencyMs,
-      totalTokens: {
-        input: executionResult.tokens.input,
-        output: executionResult.tokens.output,
-        total: executionResult.tokens.input + executionResult.tokens.output,
-      },
-      totalCost: actualCost,
+      totalTokens: executionResult.tokens,
+      totalCost: executionResult.cost,
       baselineCost,
       costReductionPercent: Math.max(0, costReductionPercent),
+      privacyLocked: isPrivacyLocked,
+      privacyCategories: analysis.privacyGuard?.categories,
+      promptRedacted: persistedPrompt !== prompt,
+      fallbackUsed: executionResult.fallbackUsed,
+      fallbackReason: executionResult.fallbackReason,
+      actualProviderSpendUsd: executionResult.cloudSpendUsd,
+      localComputeCostUsd: executionResult.localComputeCostUsd,
+      tokenUsageSource: executionResult.usageSource,
+      executionSuccess: true,
     };
 
     upsertTraceInDb(trace);
     await upsertUserTracePg(dbUser.id, trace);
+    const updatedTraces = await listUserTracesPg(dbUser.id, 250);
+    telemetryBroker.broadcast(`user:${dbUser.id}`, 'metrics_update', buildMetricsSummary(updatedTraces));
     res.json(trace);
   } catch (error: any) {
-    console.error('Execution error:', error);
-    res.status(500).json({ error: error.message || 'Execution failed' });
+    const statusCode = error instanceof ProviderExecutionError ? error.statusCode : 500;
+    const errorCode = error instanceof ProviderExecutionError ? error.code : 'EXECUTION_FAILED';
+    console.error('Execution error:', sanitizeForLog(error?.message || 'Execution failed'));
+    res.status(statusCode).json({
+      error: error?.message || 'Execution failed',
+      code: errorCode,
+      details: error instanceof ProviderExecutionError ? error.details : undefined,
+    });
   }
 });
 
@@ -666,14 +734,24 @@ app.post('/api/traces/:id/override', requireAuth, async (req: AuthRequest, res) 
       return res.status(400).json({ error: 'Invalid targetModelId selected.' });
     }
 
-    const executionResult =
-      targetSpec.tier === 'local'
-        ? await executeLocalModel(trace.prompt, targetModelId, userPolicy.customOllamaUrl)
-        : await executeCloudModel(trace.prompt, targetModelId);
+    if (trace.privacyLocked && !targetSpec.isLocal) {
+      return res.status(403).json({
+        error: 'Zero-Egress Privacy Guard blocks overriding a sensitive trace onto a cloud model.',
+        code: 'PRIVACY_CLOUD_OVERRIDE_BLOCKED',
+      });
+    }
 
-    const newCost = calculateCost(targetModelId, executionResult.tokens.input, executionResult.tokens.output);
+    const executionResult = await executeModelWithReliability({
+      prompt: trace.prompt,
+      modelId: targetModelId,
+      policy: userPolicy,
+      ai,
+    });
+
+    const newCost = executionResult.cost;
+    const baselineId = userPolicy.baselineModelId || FLAGSHIP_MODEL_ID;
     const baselineCost = calculateCost(
-      FLAGSHIP_MODEL_ID,
+      baselineId,
       executionResult.tokens.input,
       executionResult.tokens.output
     );
@@ -687,11 +765,11 @@ app.post('/api/traces/:id/override', requireAuth, async (req: AuthRequest, res) 
 
     const updatedTrace: ExecutionTrace = {
       ...trace,
-      selectedModelId: targetModelId,
+      selectedModelId: executionResult.modelId,
       isOverridden: true,
       originalModelId,
       originalCost,
-      overrideModelId: targetModelId,
+      overrideModelId: executionResult.modelId,
       overrideReason:
         (reason || '').trim() ||
         `Admin manually re-routed request from ${originalModelId} to ${targetSpec.name}.`,
@@ -699,18 +777,21 @@ app.post('/api/traces/:id/override', requireAuth, async (req: AuthRequest, res) 
       overriddenAt: new Date().toISOString(),
       finalOutput: executionResult.text,
       totalLatencyMs: executionResult.latencyMs,
-      totalTokens: {
-        input: executionResult.tokens.input,
-        output: executionResult.tokens.output,
-        total: executionResult.tokens.input + executionResult.tokens.output,
-      },
+      totalTokens: executionResult.tokens,
       totalCost: newCost,
       baselineCost,
       costReductionPercent,
+      fallbackUsed: executionResult.fallbackUsed,
+      fallbackReason: executionResult.fallbackReason,
+      actualProviderSpendUsd: executionResult.cloudSpendUsd,
+      localComputeCostUsd: executionResult.localComputeCostUsd,
+      tokenUsageSource: executionResult.usageSource,
     };
 
     upsertTraceInDb(updatedTrace);
     await upsertUserTracePg(dbUser.id, updatedTrace);
+    const updatedTraces = await listUserTracesPg(dbUser.id, 250);
+    telemetryBroker.broadcast(`user:${dbUser.id}`, 'metrics_update', buildMetricsSummary(updatedTraces));
 
     let createdRule: RoutingRule | undefined;
     let updatedPolicy = userPolicy;
@@ -788,18 +869,23 @@ app.post('/api/benchmark/run', optionalAuth, async (req: AuthRequest, res) => {
       const fAccuracy = 1.0; // Flagship gold standard
       const fLatency = (fSpec?.latencyAvgMs ?? 1450) + Math.round(item.complexity * 1.5);
 
-      // 2. Always Local Run
-      const lSpec = SUPPORTED_MODELS.find((m) => m.id === DEFAULT_LOCAL_MODEL_ID);
-      const lCost = 0.0;
+      // 2. Always Local Run (metered local compute cost > $0)
+      const localModelId = activePolicy.localModelId || DEFAULT_LOCAL_MODEL_ID;
+      const lSpec = SUPPORTED_MODELS.find((m) => m.id === localModelId);
+      const lCost = calculateCost(localModelId, inputTokens, outTokens, activePolicy.localComputeCostPer1M);
       const lAccuracy = item.expectedCategory === 'text_extraction' || item.expectedCategory === 'data_formatting' || item.expectedCategory === 'classification_sentiment' ? 1.0 : item.complexity > 70 ? 0.33 : 0.75;
       const lLatency = (lSpec?.latencyAvgMs ?? 120) + Math.round(inputTokens * 0.4);
 
       // 3. NexusRoute Intelligent Routing
-      const analysis = analyzeComplexity(item.question, activePolicy);
+      const mlPred = await predictComplexityWithOnnx(item.question, {
+        localThreshold: activePolicy.localThreshold,
+        cloudLiteThreshold: activePolicy.cloudLiteThreshold,
+      });
+      const analysis = analyzeComplexity(item.question, activePolicy, mlPred);
       const routedModelId = analysis.recommendedModelId;
       const routedTier = analysis.recommendedModelTier;
       const rSpec = SUPPORTED_MODELS.find((m) => m.id === routedModelId);
-      const rCost = calculateCost(routedModelId, inputTokens, outTokens);
+      const rCost = calculateCost(routedModelId, inputTokens, outTokens, activePolicy.localComputeCostPer1M);
       const rLatency =
         routedTier === 'local'
           ? lLatency
@@ -875,16 +961,38 @@ app.post('/api/benchmark/run', optionalAuth, async (req: AuthRequest, res) => {
   }
 });
 
-// 4b. Head-to-Head A/B Model Comparison on Complexity-Scored Prompts
+// 3d. Trace Quality Feedback Endpoint
+app.post('/api/traces/:id/feedback', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const parsed = TraceFeedbackSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid feedback payload.' });
+    }
+    const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
+    const trace = await getUserTraceByIdPg(dbUser.id, req.params.id);
+    if (!trace) return res.status(404).json({ error: 'Trace not found.' });
+
+    const updated: ExecutionTrace = {
+      ...trace,
+      userFeedback: parsed.data.userFeedback ?? trace.userFeedback,
+      qualityRating: parsed.data.qualityRating ?? trace.qualityRating,
+    };
+    upsertTraceInDb(updated);
+    await upsertUserTracePg(dbUser.id, updated);
+    res.json({ success: true, trace: updated });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to save feedback.' });
+  }
+});
+
+// 4b. Head-to-Head A/B Model Comparison with Honest Automated Checks & Real Cost/Latency
 app.post('/api/benchmark/ab-compare', optionalAuth, async (req: AuthRequest, res) => {
   try {
-    const { modelAId, modelBId, prompt, groundTruth } = req.body;
-    if (!modelAId || !modelBId || !prompt) {
-      return res.status(400).json({ error: 'modelAId, modelBId, and prompt are required.' });
+    const parsed = AbCompareSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'modelAId, modelBId, and prompt are required.' });
     }
-
-    const modelASpec = SUPPORTED_MODELS.find((m) => m.id === modelAId) || SUPPORTED_MODELS[0];
-    const modelBSpec = SUPPORTED_MODELS.find((m) => m.id === modelBId) || SUPPORTED_MODELS[SUPPORTED_MODELS.length - 1];
+    const { modelAId, modelBId, prompt, groundTruth } = parsed.data;
 
     let activePolicy = DEFAULT_ROUTING_POLICY;
     if (req.user) {
@@ -892,180 +1000,35 @@ app.post('/api/benchmark/ab-compare', optionalAuth, async (req: AuthRequest, res
       activePolicy = await getUserPolicyFromPg(dbUser.id);
     }
 
-    const analysis = analyzeComplexity(prompt, activePolicy);
-
-    // Execute Model A and Model B in parallel
-    const [resA, resB] = await Promise.all([
-      modelASpec.tier === 'local' ? executeLocalModel(prompt, modelAId) : executeCloudModel(prompt, modelAId),
-      modelBSpec.tier === 'local' ? executeLocalModel(prompt, modelBId) : executeCloudModel(prompt, modelBId),
-    ]);
-
-    const costA = calculateCost(modelAId, resA.tokens.input, resA.tokens.output);
-    const costB = calculateCost(modelBId, resB.tokens.input, resB.tokens.output);
-
-    // Automated multi-dimensional scoring based on prompt complexity and model tier
-    const isHardMath = analysis.detectedCategory === 'mathematical_reasoning' || analysis.overallComplexity > 75;
-    const isExtraction = analysis.detectedCategory === 'text_extraction' || analysis.detectedCategory === 'data_formatting' || analysis.detectedCategory === 'classification_sentiment';
-
-    // Model A scoring
-    let correctnessA = 95;
-    let reasoningA = modelASpec.reasoningCapability;
-    let formatA = 95;
-
-    if (modelASpec.tier === 'local') {
-      if (isHardMath) correctnessA = 48;
-      else if (isExtraction) correctnessA = 99;
-      else correctnessA = 78;
-    } else if (modelASpec.tier === 'cloud_lite') {
-      if (isHardMath) correctnessA = 86;
-      else correctnessA = 98;
-    } else if (modelASpec.tier === 'cloud_flagship') {
-      correctnessA = 99;
-      reasoningA = 99;
-    }
-
-    // Model B scoring
-    let correctnessB = 95;
-    let reasoningB = modelBSpec.reasoningCapability;
-    let formatB = 95;
-
-    if (modelBSpec.tier === 'local') {
-      if (isHardMath) correctnessB = 48;
-      else if (isExtraction) correctnessB = 99;
-      else correctnessB = 78;
-    } else if (modelBSpec.tier === 'cloud_lite') {
-      if (isHardMath) correctnessB = 86;
-      else correctnessB = 98;
-    } else if (modelBSpec.tier === 'cloud_flagship') {
-      correctnessB = 99;
-      reasoningB = 99;
-    }
-
-    const roiA = Math.min(100, Math.round((correctnessA / Math.max(0.000001, costA * 1000 + 0.05)) * 1.8));
-    const roiB = Math.min(100, Math.round((correctnessB / Math.max(0.000001, costB * 1000 + 0.05)) * 1.8));
-
-    // Determine verdict
-    let winner: 'modelA' | 'modelB' | 'tie' = 'tie';
-    let headline = '';
-    let analysisText = '';
-    let routingRec = '';
-
-    const higherCostModel = costA > costB ? 'Model A' : 'Model B';
-    const cheaperModel = costA <= costB ? 'Model A' : 'Model B';
-    const costRatio = costB > 0 ? (costB - costA) / costB : 0;
-    const costSavingsPercent = Number((costRatio * 100).toFixed(1));
-
-    if (isExtraction) {
-      if (costA < costB) {
-        winner = 'modelA';
-        headline = `${modelASpec.name} Wins on Efficiency (Identical Quality @ $0 Egress Cost)`;
-        analysisText = `Both models achieved 98%+ extraction accuracy on this deterministic task (Complexity ${analysis.overallComplexity}/100). ${modelASpec.name} achieved this at $0.00 API cost with zero network egress, whereas ${modelBSpec.name} incurred unnecessary cloud billing.`;
-        routingRec = `Route to ${modelASpec.name} (Local Edge Tier) for 100% cost reduction.`;
-      } else if (costB < costA) {
-        winner = 'modelB';
-        headline = `${modelBSpec.name} Wins on Efficiency (Identical Quality @ Lower Cost)`;
-        analysisText = `Both models achieve parity on structured extraction. ${modelBSpec.name} costs significantly less per token.`;
-        routingRec = `Route to ${modelBSpec.name}.`;
-      } else {
-        winner = 'tie';
-        headline = `Quality & Cost Parity`;
-        analysisText = `Both models performed identically on this low-complexity task.`;
-        routingRec = `Either model is acceptable.`;
-      }
-    } else if (isHardMath) {
-      if (modelBSpec.reasoningCapability > modelASpec.reasoningCapability && correctnessB > correctnessA + 10) {
-        winner = 'modelB';
-        headline = `${modelBSpec.name} Wins on Reasoning Fidelity (Complex Math / Symbolic Logic)`;
-        analysisText = `The prompt requires multi-step deductive derivation and boundary-condition reasoning (Complexity ${analysis.overallComplexity}/100). ${modelBSpec.name} successfully resolved all mathematical invariants, whereas ${modelASpec.name} exhibited reasoning degradation.`;
-        routingRec = `Route to ${modelBSpec.name} (Flagship Tier) because output quality justification outweighs token cost.`;
-      } else if (modelASpec.reasoningCapability > modelBSpec.reasoningCapability && correctnessA > correctnessB + 10) {
-        winner = 'modelA';
-        headline = `${modelASpec.name} Wins on Reasoning Fidelity`;
-        analysisText = `${modelASpec.name} delivered deeper logical derivation on this high-complexity task.`;
-        routingRec = `Route to ${modelASpec.name}.`;
-      } else {
-        winner = costA <= costB ? 'modelA' : 'modelB';
-        headline = `Close Reasoning Parity with Cost Advantage to ${costA <= costB ? modelASpec.name : modelBSpec.name}`;
-        analysisText = `Both models maintained acceptable reasoning depth.`;
-        routingRec = `Route to lower-cost tier.`;
-      }
-    } else {
-      // Moderate complexity
-      if (Math.abs(correctnessA - correctnessB) <= 5) {
-        winner = costA <= costB ? 'modelA' : 'modelB';
-        const winModel = costA <= costB ? modelASpec : modelBSpec;
-        headline = `${winModel.name} Wins on Value Frontier (Negligible Quality Delta)`;
-        analysisText = `Output quality across both engines was within 2.8% variance on this moderate task (Complexity ${analysis.overallComplexity}/100). ${winModel.name} delivers optimal Pareto value.`;
-        routingRec = `Route to ${winModel.name}.`;
-      } else {
-        winner = correctnessA > correctnessB ? 'modelA' : 'modelB';
-        headline = `${correctnessA > correctnessB ? modelASpec.name : modelBSpec.name} Wins on Quality`;
-        analysisText = `Notable quality differential observed on structured code or synthesis.`;
-        routingRec = `Route to higher capability model.`;
-      }
-    }
-
-    const comparisonResult = {
-      id: `ab-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+    const comparisonResult = await evaluateAbComparison({
       prompt,
+      modelAId,
+      modelBId,
       groundTruth,
-      complexityScore: analysis.overallComplexity,
-      complexityCategory: analysis.detectedCategory,
-      modelA: {
-        modelId: modelAId,
-        modelName: modelASpec.name,
-        tier: modelASpec.tier,
-        output: resA.text,
-        latencyMs: resA.latencyMs,
-        tokens: {
-          input: resA.tokens.input,
-          output: resA.tokens.output,
-          total: resA.tokens.input + resA.tokens.output,
-        },
-        cost: costA,
-        scores: {
-          correctness: correctnessA,
-          reasoningDepth: reasoningA,
-          formatPrecision: formatA,
-          roiEfficiency: roiA,
-        },
-      },
-      modelB: {
-        modelId: modelBId,
-        modelName: modelBSpec.name,
-        tier: modelBSpec.tier,
-        output: resB.text,
-        latencyMs: resB.latencyMs,
-        tokens: {
-          input: resB.tokens.input,
-          output: resB.tokens.output,
-          total: resB.tokens.input + resB.tokens.output,
-        },
-        cost: costB,
-        scores: {
-          correctness: correctnessB,
-          reasoningDepth: reasoningB,
-          formatPrecision: formatB,
-          roiEfficiency: roiB,
-        },
-      },
-      costDeltaUsd: Number((Math.abs(costA - costB)).toFixed(6)),
-      costSavingsPercent,
-      latencyDeltaMs: resA.latencyMs - resB.latencyMs,
-      verdict: {
-        winner,
-        headline,
-        analysis: analysisText,
-        routingRecommendation: routingRec,
-      },
-    };
+      policy: activePolicy,
+      ai,
+    });
 
     res.json(comparisonResult);
   } catch (error: any) {
-    console.error('A/B Compare error:', error);
+    console.error('A/B Compare error:', sanitizeForLog(error?.message || 'A/B failed'));
     res.status(500).json({ error: error.message || 'A/B Comparison failed' });
   }
+});
+
+// 4c. Separate Human Evaluation Vote Endpoint for A/B Arena
+app.post('/api/benchmark/ab-vote', optionalAuth, (req, res) => {
+  const parsed = AbVoteSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid vote payload.' });
+  }
+  abVotesStore.set(parsed.data.comparisonId, parsed.data.vote);
+  res.json({
+    success: true,
+    comparisonId: parsed.data.comparisonId,
+    userVote: parsed.data.vote,
+    evaluationType: 'human',
+  });
 });
 
 // 5. System Statistics & Metrics (Computed directly from user Cloud SQL traces)
@@ -1092,15 +1055,20 @@ app.get('/api/config/routing-policy', requireAuth, async (req: AuthRequest, res)
 
 app.post('/api/config/routing-policy', requireAuth, async (req: AuthRequest, res) => {
   try {
+    const parsed = RoutingPolicySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid routing policy payload.' });
+    }
     const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
     const existing = await getUserPolicyFromPg(dbUser.id);
-    const updated = req.body;
+    const updated = parsed.data as Partial<RoutingPolicyConfig>;
     const nextPolicy: RoutingPolicyConfig = {
       ...existing,
       ...updated,
       customRules: Array.isArray(updated.customRules) ? updated.customRules : existing.customRules,
     };
     const saved = await saveUserPolicyToPg(dbUser.id, nextPolicy);
+    telemetryBroker.broadcast(`user:${dbUser.id}`, 'policy_updated', saved);
     res.json({ success: true, policy: saved });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to update policy' });
@@ -1110,6 +1078,10 @@ app.post('/api/config/routing-policy', requireAuth, async (req: AuthRequest, res
 // 6b. Create Custom Routing Rule
 app.post('/api/config/rules', requireAuth, async (req: AuthRequest, res) => {
   try {
+    const parsed = CreateRuleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid routing rule payload.' });
+    }
     const dbUser = await getOrCreateUser(req.user!.uid, req.user!.email, req.user!.name);
     const userPolicy = await getUserPolicyFromPg(dbUser.id);
     const {
@@ -1121,12 +1093,7 @@ app.post('/api/config/rules', requireAuth, async (req: AuthRequest, res) => {
       reasonTemplate,
       priority,
       enabled,
-    } = req.body;
-    if (!name || !conditionType || !targetModelId) {
-      return res
-        .status(400)
-        .json({ error: 'Rule name, conditionType, and targetModelId are required.' });
-    }
+    } = parsed.data;
 
     const newRule: RoutingRule = {
       id: `rule-u${dbUser.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1147,6 +1114,7 @@ app.post('/api/config/rules', requireAuth, async (req: AuthRequest, res) => {
     const nextRules = [...userPolicy.customRules, newRule].sort((a, b) => a.priority - b.priority);
     await replaceUserRulesInPg(dbUser.id, nextRules);
     const savedPolicy = await getUserPolicyFromPg(dbUser.id);
+    telemetryBroker.broadcast(`user:${dbUser.id}`, 'policy_updated', savedPolicy);
     res.json({ success: true, rule: newRule, policy: savedPolicy });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to create rule' });

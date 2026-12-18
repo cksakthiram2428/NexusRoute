@@ -6,6 +6,8 @@
 - **img2threejs:** Successfully integrated procedural 3D modeling principles.
 - **ponytail:** Successfully integrated YAGNI engineering discipline.
 - **Playwright CLI & Awesome Design:** Integrated core conceptual workflows and viewport test matrices.
+- **paper-orchestra:** Successfully integrated `google-research/paper-orchestra` multi-agent research paper writing pipeline, strict citation/no-hallucination verification rules, and LaTeX conference formatting schemas under `.agents/skills/paper-orchestra/`.
+
 
 ## 2. Environment Compatibility (Google AI Studio)
 - **Node.js / npm:** Available and fully functional for Vite builds and TypeScript compilation.

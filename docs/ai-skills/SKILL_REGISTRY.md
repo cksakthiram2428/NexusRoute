@@ -10,3 +10,6 @@ This registry indexes all integrated skills stored locally under `.agents/skills
    - Focus: Procedural Three.js shaders, materials, and 3D scenes.
 4. **ponytail** (`.agents/skills/ponytail/SKILL.md`)
    - Focus: YAGNI, native platform reuse, zero unnecessary abstraction.
+5. **paper-orchestra** (`.agents/skills/paper-orchestra/SKILL.md`)
+   - Focus: Multi-agent academic research paper writing, systematic literature synthesis, citation/data integrity, plotting plan, and conference LaTeX formatting (`google-research/paper-orchestra`).
+
